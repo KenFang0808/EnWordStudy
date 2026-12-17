@@ -2,18 +2,39 @@ import { Audio } from "@remotion/media";
 import { TransitionSeries, linearTiming } from "@remotion/transitions";
 import { fade } from "@remotion/transitions/fade";
 import { slide } from "@remotion/transitions/slide";
-import { AbsoluteFill, staticFile, useVideoConfig } from "remotion";
+import {
+  AbsoluteFill,
+  staticFile,
+  useCurrentFrame,
+  useVideoConfig,
+} from "remotion";
 import type { AIVideoProps } from "../models/video";
-import { secondsToFrames } from "../utils/duration";
-import { loadStoryboard } from "../utils/storyboard";
+import { getSceneStartSeconds, secondsToFrames } from "../utils/duration";
 import { Caption } from "./components/Caption";
 import { ProgressBar } from "./components/ProgressBar";
 import { SceneRenderer } from "./scenes/SceneRenderer";
 
-const storyboard = loadStoryboard();
-
-export const AIVideo: React.FC<AIVideoProps> = ({ showCaptions }) => {
+export const AIVideo: React.FC<AIVideoProps> = ({
+  showCaptions,
+  storyboard,
+}) => {
   const { fps } = useVideoConfig();
+  const frame = useCurrentFrame();
+  if (!storyboard) {
+    throw new Error(
+      "AIVideo requires a storyboard resolved by calculateMetadata.",
+    );
+  }
+
+  const current =
+    storyboard.scenes[
+      getSceneStartSeconds(storyboard).filter(
+        (s) => Math.round(s * fps) <= frame,
+      ).length - 1
+    ];
+  const illustrated =
+    Boolean(current?.visual.images?.length) &&
+    storyboard.width * 16 === storyboard.height * 9;
 
   return (
     <AbsoluteFill>
@@ -69,9 +90,13 @@ export const AIVideo: React.FC<AIVideoProps> = ({ showCaptions }) => {
           ];
         })}
       </TransitionSeries>
-      <ProgressBar />
-      {showCaptions ? (
-        <Caption cues={storyboard.captions} highlightTerm={storyboard.topic} />
+      {!illustrated && <ProgressBar />}
+      {showCaptions && !(illustrated && current.id === "intro") ? (
+        <Caption
+          cues={storyboard.captions}
+          highlightTerm={storyboard.topic}
+          illustrated={illustrated}
+        />
       ) : null}
     </AbsoluteFill>
   );

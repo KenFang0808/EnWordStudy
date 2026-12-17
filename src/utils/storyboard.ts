@@ -1,6 +1,20 @@
-import storyboardJson from "../../data/storyboard.json";
 import { storyboardSchema, type Storyboard } from "../models/storyboard";
 import { assertMinimumDuration } from "./duration";
+import studioExample from "./studio-example.json";
+
+const studioStoryboard = (): unknown => {
+  // Keep the optional local preview out of production bundles.
+  if (process.env.NODE_ENV === "development") {
+    try {
+      // Rspack treats a require inside try as optional on clean checkouts.
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      return require("../../data/storyboard.json");
+    } catch {
+      return studioExample;
+    }
+  }
+  throw new Error("Pass AIVideo a storyboard with --props=<path.json>.");
+};
 
 const formatStoryboardError = (error: {
   issues: Array<{ path: PropertyKey[]; message: string }>;
@@ -8,19 +22,19 @@ const formatStoryboardError = (error: {
   return error.issues
     .map((issue) => {
       const path =
-        issue.path.length > 0
-          ? issue.path.map(String).join(".")
-          : "storyboard";
+        issue.path.length > 0 ? issue.path.map(String).join(".") : "storyboard";
       return `${path}: ${issue.message}`;
     })
     .join("; ");
 };
 
-export const loadStoryboard = (): Storyboard => {
+export const loadStoryboard = (
+  storyboardJson: unknown = studioStoryboard(),
+): Storyboard => {
   const parsed = storyboardSchema.safeParse(storyboardJson);
   if (!parsed.success) {
     throw new Error(
-      `Invalid data/storyboard.json: ${formatStoryboardError(parsed.error)}`,
+      `Invalid storyboard: ${formatStoryboardError(parsed.error)}`,
     );
   }
 
@@ -33,16 +47,4 @@ export const loadStoryboard = (): Storyboard => {
 
   assertMinimumDuration(parsed.data);
   return parsed.data;
-};
-
-export const getSceneByType = (
-  storyboard: Storyboard,
-  type: Storyboard["scenes"][number]["type"],
-): Storyboard["scenes"][number] => {
-  const scene = storyboard.scenes.find((item) => item.type === type);
-  if (!scene) {
-    throw new Error(`No ${type} scene found in storyboard.json.`);
-  }
-
-  return scene;
 };

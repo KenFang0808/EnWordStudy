@@ -1,0 +1,16 @@
+[
+  {
+    "topic": "anomaly",
+    "language": "en",
+    "source": "output/final/anomaly-woman-09-1p2x-v1.mp4",
+    "frames": 2238,
+    "starts": [0, 208, 613, 1011, 1462, 1844, 2022]
+  },
+  {
+    "topic": "arduous",
+    "language": "en",
+    "source": "output/final/arduous-woman-09-1p2x-v1.mp4",
+    "frames": 2385,
+    "starts": [0, 207, 657, 1144, 1592, 2030, 2188]
+  }
+]

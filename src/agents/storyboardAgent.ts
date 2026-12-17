@@ -13,6 +13,7 @@ import {
 } from "../utils/callToAction.ts";
 import { splitSentences } from "../utils/text.ts";
 import { countWords } from "../utils/words.ts";
+import { formatLesson } from "./lessonFormat.ts";
 
 const SCENE_PLAN: Array<{
   id: string;
@@ -31,10 +32,7 @@ const SCENE_PLAN: Array<{
 const closingSentences = (script: Script): string[] =>
   splitSentences(script.closing);
 
-const closingFor = (
-  script: Script,
-  part: "memory" | "outro",
-): string => {
+const closingFor = (script: Script, part: "memory" | "outro"): string => {
   const sentences = closingSentences(script);
   if (part === "memory") {
     return sentences[0] ?? script.closing;
@@ -52,10 +50,7 @@ const narrationFor = (script: Script, planIndex: number): string => {
     return closingFor(script, "memory");
   }
   if (plan.sectionIndex === "practice") {
-    return withOutroCallToAction(
-      closingFor(script, "outro"),
-      script.language,
-    );
+    return withOutroCallToAction(closingFor(script, "outro"), script.language);
   }
 
   const section = script.sections[plan.sectionIndex];
@@ -102,15 +97,12 @@ export const generateStoryboard = (
   );
   const totalWeight = weights.reduce((sum, weight) => sum + weight, 0);
   const transitionSeconds = SCENE_PLAN.slice(0, -1).length * 0.4;
-  const targetSceneSeconds =
-    script.targetDurationSeconds + transitionSeconds;
+  const targetSceneSeconds = script.targetDurationSeconds + transitionSeconds;
 
   const scenes: Scene[] = SCENE_PLAN.map((plan, index) => {
     const durationInSeconds = Math.max(
       getMinimumSceneDuration(plan.type),
-      Number(
-        ((weights[index] / totalWeight) * targetSceneSeconds).toFixed(2),
-      ),
+      Number(((weights[index] / totalWeight) * targetSceneSeconds).toFixed(2)),
     );
     const section =
       typeof plan.sectionIndex === "number"
@@ -131,6 +123,10 @@ export const generateStoryboard = (
               : script.topic.toUpperCase(),
         progressLabel: `${index + 1} / ${SCENE_PLAN.length}`,
         title: headingFor(script, index),
+        opening:
+          plan.type === "intro" && request.hook
+            ? splitSentences(script.hook)[0]
+            : undefined,
         subtitle:
           plan.type === "intro"
             ? script.vocabulary.definition
@@ -176,6 +172,7 @@ export const generateStoryboard = (
 
   const parsed = storyboardSchema.safeParse({
     version: 1,
+    lesson: request.lesson,
     topic: request.topic,
     language: request.language,
     style: request.style,
@@ -187,7 +184,7 @@ export const generateStoryboard = (
     musicFile: null,
     musicVolume: VIDEO_DEFAULTS.musicVolume,
     captions: [],
-    scenes,
+    scenes: formatLesson(request, script, scenes),
   });
 
   if (!parsed.success) {

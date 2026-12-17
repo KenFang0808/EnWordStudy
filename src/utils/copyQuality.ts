@@ -229,17 +229,22 @@ export const findCopyQualityIssues = (script: Script): string[] => {
     issues.push("the lesson contains duplicate example sentences");
   }
 
-  const hookLength = countWords(script.hook);
+  issues.push(...findHookIssues(script.hook));
+  issues.push(...findTranslatedContrastTerms(script));
+
+  return issues;
+};
+
+export const findHookIssues = (hook: string): string[] => {
+  const issues: string[] = [];
+  const hookLength = countWords(hook);
   if (hookLength < 8 || hookLength > 30) {
     issues.push(
       `the hook should be concise (8-30 words), but has ${hookLength} words`,
     );
   }
-  if (/^(welcome|in this video|today we(?:'|’)ll)/i.test(script.hook.trim())) {
+  if (/^(welcome|in this video|today we(?:'|’)ll)/i.test(hook.trim())) {
     issues.push("the hook opens with generic video filler instead of the word");
   }
-
-  issues.push(...findTranslatedContrastTerms(script));
-
   return issues;
 };

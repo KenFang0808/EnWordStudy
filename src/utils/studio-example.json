@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "topic": "example",
+  "language": "en",
+  "style": "modern-tech",
+  "audience": "General",
+  "fps": 30,
+  "width": 1080,
+  "height": 1920,
+  "voiceoverFile": null,
+  "musicFile": null,
+  "musicVolume": 0,
+  "captions": [],
+  "scenes": [
+    {
+      "id": "intro",
+      "type": "intro",
+      "durationInSeconds": 60,
+      "narration": "An example shows what something is like.",
+      "onScreenText": { "title": "example", "subtitle": "Studio preview" },
+      "visual": {},
+      "animation": { "enter": "fade", "exit": "none" },
+      "transition": { "type": "none", "durationInSeconds": 0 }
+    }
+  ]
+}

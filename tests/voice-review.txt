@@ -1,0 +1,4 @@
+# Local pronunciation and batch reuse check. Requires the English catalog.
+advocate
+exacerbate
+profound

@@ -5,10 +5,17 @@ const OUTRO_CALL_TO_ACTIONS = {
   en: "Follow me, take new words away",
 } as const;
 
-export const getOutroCallToAction = (language: string): string =>
-  isChineseLanguage(language)
-    ? OUTRO_CALL_TO_ACTIONS.bilingual
-    : OUTRO_CALL_TO_ACTIONS.en;
+export const getOutroCallToAction = (
+  language: string,
+  practice = false,
+): string =>
+  practice
+    ? isChineseLanguage(language)
+      ? "关注我，明天再练一个词"
+      : "Follow for more English"
+    : isChineseLanguage(language)
+      ? OUTRO_CALL_TO_ACTIONS.bilingual
+      : OUTRO_CALL_TO_ACTIONS.en;
 
 const endsWithSentencePunctuation = (text: string): boolean =>
   /[.!?。！？]$/.test(text);

@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+export const lessonSchema = z.enum(["full", "quick", "standard", "ielts"]);
+
 export const sceneTypeSchema = z.enum([
   "intro",
   "content",
@@ -28,14 +30,26 @@ export const onScreenTextSchema = z.object({
   progressLabel: z.string().optional(),
   title: z.string().min(1),
   subtitle: z.string().optional(),
+  opening: z.string().optional(),
   body: z.string().optional(),
   pronunciation: z.string().optional(),
   partOfSpeech: z.string().optional(),
 });
 
+export const spokenWordSchema = z
+  .object({
+    word: z.string().min(1),
+    startMs: z.number().int().nonnegative(),
+    endMs: z.number().int().positive(),
+  })
+  .refine((word) => word.endMs > word.startMs, "Empty word interval");
+export type SpokenWord = z.infer<typeof spokenWordSchema>;
+
 export const visualItemSchema = z.object({
   title: z.string().min(1),
   body: z.string().optional(),
+  // Relative to the scene, including any spoken lead-in before the example.
+  words: z.array(spokenWordSchema).optional(),
 });
 
 export const visualNodeSchema = z.object({
@@ -52,6 +66,8 @@ export const visualEdgeSchema = z.object({
 export const visualSpecSchema = z.object({
   accentColor: z.string().optional(),
   highlightTerm: z.string().optional(),
+  images: z.array(z.string()).optional(),
+  itemStarts: z.array(z.number().nonnegative()).optional(),
   items: z.array(visualItemSchema).optional(),
   nodes: z.array(visualNodeSchema).optional(),
   edges: z.array(visualEdgeSchema).optional(),
@@ -63,10 +79,19 @@ export const captionCueSchema = z.object({
   text: z.string().min(1),
   startMs: z.number().nonnegative(),
   endMs: z.number().positive(),
+  // Absolute movie time, like startMs/endMs on this cue.
+  words: z.array(spokenWordSchema).optional(),
 });
 
 export const sceneSchema = z.object({
   id: z.string().min(1),
+  // The quiz and its reveal share one of the original three example images.
+  practice: z
+    .object({
+      phase: z.enum(["question", "answer"]),
+      example: z.number().int().min(0).max(2),
+    })
+    .optional(),
   type: sceneTypeSchema,
   durationInSeconds: z.number().positive(),
   narration: z.string().min(1),
@@ -83,6 +108,7 @@ export const sceneSchema = z.object({
 
 export const storyboardSchema = z.object({
   version: z.literal(1),
+  lesson: lessonSchema.optional(),
   topic: z.string().min(1),
   language: z.string().min(1),
   style: z.string().min(1),

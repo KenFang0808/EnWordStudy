@@ -6,8 +6,8 @@
   "license": "UNLICENSED",
   "private": true,
   "dependencies": {
+    "@fontsource/space-grotesk": "5.3.1",
     "@remotion/cli": "4.0.521",
-    "@remotion/google-fonts": "4.0.521",
     "@remotion/layout-utils": "^4.0.521",
     "@remotion/media": "4.0.521",
     "@remotion/tailwind-v4": "4.0.521",
@@ -30,10 +30,16 @@
   },
   "scripts": {
     "dev": "remotion studio",
+    "studio": "node --experimental-strip-types --experimental-default-type=module studio/server.mjs",
     "build": "remotion bundle",
     "upgrade": "remotion upgrade",
     "lint": "eslint src && tsc",
+    "test": "node --experimental-strip-types --experimental-default-type=module --test tests/*.test.mjs",
     "generate": "node --experimental-strip-types --experimental-default-type=module src/pipeline/generateVideo.ts",
+    "illustrate:existing": "node --experimental-strip-types --experimental-default-type=module src/pipeline/reillustrate.ts",
+    "benchmark:lesson": "node --experimental-strip-types --experimental-default-type=module tests/benchmark-lesson.mjs",
+    "benchmark:batch": "node --experimental-strip-types --experimental-default-type=module tests/benchmark-batch.mjs",
+    "review:voice": "python3 -B scripts/review_voice.py",
     "generate:batch": "node --experimental-strip-types --experimental-default-type=module src/pipeline/generateBatch.ts"
   },
   "sideEffects": [

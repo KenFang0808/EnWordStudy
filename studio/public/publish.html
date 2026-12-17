@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>发布与复盘 · 单词视频工作台</title>
+    <link rel="stylesheet" href="/publish.css" />
+    <script type="module" src="/publish.js"></script>
+  </head>
+  <body>
+    <main>
+      <nav><a href="/">← 返回首页</a><span>本地工作台 · 人工发布</span></nav>
+      <header>
+        <div>
+          <h1>发布与复盘</h1>
+          <p>打包成片 → 手动上传 → 回填作品 ID → 导入获授权数据</p>
+        </div>
+        <button id="refresh">刷新记录</button>
+      </header>
+      <p class="note">未连接抖音，不上传、不定时发布。已打包只表示生成了本地文件。</p>
+      <div role="status" id="status"></div>
+      <section id="summary" aria-label="发布概况"></section>
+      <div class="grid">
+        <section class="panel">
+          <h2>准备成片</h2>
+          <form id="prepare">
+            <label>操作
+              <select name="mode">
+                <option value="draft">新建上传草稿</option>
+                <option value="history">已手动发布 · 补录历史</option>
+              </select>
+            </label>
+            <label>本地视频<select name="file"></select></label>
+            <p id="hint"></p>
+            <fieldset id="history" hidden disabled>
+              <label>已发布单词<input name="word" maxlength="100" required /></label>
+              <label>平台作品 ID<input name="platformId" required maxlength="100" /></label>
+              <label>实际发布时间（可空，本地时间）<input type="datetime-local" name="publishedAt" /></label>
+              <label>无文件时的实际时长（秒，可空）<input type="number" min="0.001" step="any" name="duration" /></label>
+              <label class="check"><input type="checkbox" required />已核实作品在平台发布</label>
+            </fieldset>
+            <div class="pair">
+              <label>音色<input name="voice" maxlength="100" placeholder="未知请留空" /></label>
+              <label>视觉模板
+                <select name="template">
+                  <option value="">未知</option>
+                  <option value="classic">经典版</option>
+                  <option value="illustrated">图文版</option>
+                </select>
+              </label>
+            </div>
+            <button class="primary" id="prepareButton" disabled>生成文案与封面</button>
+          </form>
+          <details>
+            <summary id="guardTitle">防重词条</summary>
+            <p>包含草稿、已打包、已发布及 posted 目录线索。目录不代表平台已确认。词条由文件名匹配，请核对。</p>
+            <p id="guard"></p>
+          </details>
+        </section>
+        <section class="panel">
+          <div class="toolbar">
+            <h2>发布记录</h2>
+            <select aria-label="筛选状态" id="filter">
+              <option value="">全部状态</option>
+              <option value="draft">草稿</option>
+              <option value="exported">已打包</option>
+              <option value="published">已发布</option>
+            </select>
+          </div>
+          <div id="records"></div>
+        </section>
+      </div>
+      <section class="panel">
+        <h2>获授权指标 · 手工导入</h2>
+        <p>每个作品提交一条最新累计快照，整条覆盖，未提供的指标记为未知。请勿粘贴账号凭据。</p>
+        <details>
+          <summary>JSON 数组字段说明</summary>
+          <p>必填：platformId（字符串）、asOf（带时区的 ISO 时间）、views（播放数）。可选：retained3s（看满 3 秒播放数）、completed（完播数）、likes（点赞数）、saves（收藏数）。留存和完播也可分别用 retentionRate、completionRate（0–1 小数）代替计数。分母必须是同一播放口径。</p>
+        </details>
+        <form id="metrics">
+          <label>累计快照 · 最多 500 条
+            <textarea name="rows" required rows="4" spellcheck="false" placeholder="粘贴获授权的 JSON 数组，或选择本地 JSON 文件"></textarea>
+          </label>
+          <input type="file" accept=".json,application/json" aria-label="读取本地指标 JSON" id="picker" />
+          <label class="check"><input type="checkbox" required />我已获得这些数据的使用授权，且统计口径一致</label>
+          <button class="primary">校验并导入</button>
+        </form>
+      </section>
+      <section class="panel">
+        <h2>表现对比</h2>
+        <p>仅统计已发布且已导入快照的作品。各比率按有效播放数加权，下方标注对应作品数和播放数。缺失值不计入分母，不代表 0。</p>
+        <div id="analysis"></div>
+        <h2>下一批建议</h2>
+        <p>按相同首要词性的历史表现筛选词库，排除已有成片、预览和发布记录。仅供选题参考，不预测新词效果。</p>
+        <div id="recommendations"></div>
+      </section>
+    </main>
+    <dialog id="confirmDialog">
+      <form id="confirmForm">
+        <h2 id="confirmTitle">回填作品 ID</h2>
+        <label>平台作品 ID<input name="platformId" required maxlength="100" /></label>
+        <label>实际发布时间（可空，本地时间）<input type="datetime-local" name="publishedAt" /></label>
+        <label class="check"><input type="checkbox" required />该作品已实际发布，确认后锁定记录</label>
+        <div class="actions">
+          <button type="button" id="cancel">返回</button>
+          <button class="primary">确认已发布</button>
+        </div>
+      </form>
+    </dialog>
+  </body>
+</html>

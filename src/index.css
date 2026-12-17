@@ -1,1 +1,2 @@
-@import "tailwindcss";
+/* Scan the video source only, not local alignment models or benchmark trees. */
+@import "tailwindcss" source("./");

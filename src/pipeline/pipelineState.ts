@@ -8,6 +8,7 @@ export const PIPELINE_STAGES = [
   "storyboard",
   "visual",
   "voice",
+  "audio-qa",
   "music",
   "captions",
   "compose",

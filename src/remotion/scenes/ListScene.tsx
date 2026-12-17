@@ -1,4 +1,4 @@
-import { useVideoConfig } from "remotion";
+import { useCurrentFrame, useVideoConfig } from "remotion";
 import type { StoryboardSceneProps } from "../../models/storyboard";
 import { Card } from "../components/Card";
 import { HighlightedText } from "../components/HighlightedText";
@@ -8,7 +8,8 @@ import { Title } from "../components/Title";
 import { fontFamily } from "../font";
 
 export const ListScene: React.FC<StoryboardSceneProps> = ({ scene }) => {
-  const { width, height } = useVideoConfig();
+  const { width, height, fps } = useVideoConfig();
+  const timeMs = (useCurrentFrame() * 1000) / fps;
   const isPortrait = height > width;
   const items = scene.visual.items ?? [];
   const isExampleScene = scene.id === "examples";
@@ -27,7 +28,10 @@ export const ListScene: React.FC<StoryboardSceneProps> = ({ scene }) => {
           <Title text={scene.onScreenText.title} name="List title" />
           {scene.onScreenText.subtitle ? (
             <div style={{ marginTop: 18 }}>
-              <Subtitle text={scene.onScreenText.subtitle} name="List subtitle" />
+              <Subtitle
+                text={scene.onScreenText.subtitle}
+                name="List subtitle"
+              />
             </div>
           ) : null}
         </div>
@@ -41,7 +45,7 @@ export const ListScene: React.FC<StoryboardSceneProps> = ({ scene }) => {
             flexGrow: isPortrait ? 0 : 1,
           }}
         >
-          {items.slice(0, 3).map((item, index) => (
+          {items.slice(0, 3).map((item, index) =>
             isExampleScene ? (
               <div
                 key={`${scene.id}-${item.title}`}
@@ -80,6 +84,8 @@ export const ListScene: React.FC<StoryboardSceneProps> = ({ scene }) => {
                     text={item.title}
                     term={scene.visual.highlightTerm ?? ""}
                     accentColor={scene.visual.accentColor}
+                    words={item.words}
+                    timeMs={timeMs}
                   />
                 </div>
               </div>
@@ -91,8 +97,8 @@ export const ListScene: React.FC<StoryboardSceneProps> = ({ scene }) => {
                 index={index}
                 accentColor={scene.visual.accentColor}
               />
-            )
-          ))}
+            ),
+          )}
         </div>
       </div>
     </SceneShell>
