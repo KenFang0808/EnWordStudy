@@ -1,5 +1,7 @@
-import { readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { setTimeout as wait } from "node:timers/promises";
 import type { VideoRequest } from "../models/input.ts";
 import { scriptSchema, type Script } from "../models/script.ts";
 import {
@@ -15,6 +17,7 @@ import {
 } from "../utils/copyQuality.ts";
 import { getEnv } from "../utils/env.ts";
 import { isChineseLanguage } from "../utils/text.ts";
+import { writeJson } from "../utils/writeJson.ts";
 import {
   countWords,
   estimateSpeakingDuration,
@@ -22,6 +25,7 @@ import {
 } from "../utils/words.ts";
 
 const MAX_REWRITE_ATTEMPTS = 3;
+const scriptModel = () => getEnv("OPENAI_SCRIPT_MODEL") ?? "gpt-4o-mini";
 
 const vocabularyStyleFor = (request: VideoRequest): VocabularyStyle =>
   isChineseLanguage(request.language) ? "bilingual" : "en";
@@ -57,6 +61,7 @@ const validateScript = (value: unknown, request: VideoRequest): Script => {
   const wordCount = countWords(narrationText(parsed.data));
   const script = {
     ...parsed.data,
+    language: request.language,
     wordCount,
     targetDurationSeconds: Math.min(
       VIDEO_DEFAULTS.maxDurationSeconds,
@@ -85,23 +90,20 @@ const validateScript = (value: unknown, request: VideoRequest): Script => {
     );
   }
 
-  const minimumWords = targetWordCount(
-    VIDEO_DEFAULTS.minDurationSeconds,
-  ).min;
-  const maximumWords = targetWordCount(
-    VIDEO_DEFAULTS.maxDurationSeconds,
-  ).max;
+  const minimumWords = targetWordCount(VIDEO_DEFAULTS.minDurationSeconds).min;
+  const maximumWords = targetWordCount(VIDEO_DEFAULTS.maxDurationSeconds).max;
   if (script.wordCount < minimumWords || script.wordCount > maximumWords) {
     throw new Error(
       `Vocabulary script has ${script.wordCount} words; expected ${minimumWords}-${maximumWords} words for a ${VIDEO_DEFAULTS.minDurationSeconds}-${VIDEO_DEFAULTS.maxDurationSeconds}s video.`,
     );
   }
 
-  return script;
+  return { ...script, topic: request.topic };
 };
 
 const loadVocabularyCatalog = (): VocabularyEntry[] => {
   const file = join(process.cwd(), "data/words/catalog.json");
+  if (!existsSync(file)) return [];
   const parsed = vocabularyCatalogSchema.safeParse(
     JSON.parse(readFileSync(file, "utf8")) as unknown,
   );
@@ -180,26 +182,28 @@ const generateWithOpenAI = async (
   const closingRule = bilingual
     ? `closing: two Chinese sentences that give a memory handle for "${request.topic}" and tell the learner when to use it.`
     : `closing: start with 'To remember "${request.topic},"' and end with a sentence that tells the learner when the word applies.`;
-  const response = await fetch("https://api.openai.com/v1/chat/completions", {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${apiKey}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      model: getEnv("OPENAI_SCRIPT_MODEL") ?? "gpt-4o-mini",
-      temperature: previousIssues.length > 0 ? 0.7 : 0.4,
-      response_format: { type: "json_object" },
-      messages: [
-        {
-          role: "system",
-          content: bilingual
-            ? "You write spoken English vocabulary lessons for Chinese learners. Return JSON only and never invent an etymology."
-            : "You write spoken English vocabulary lessons for learners. Return JSON only and never invent an etymology.",
-        },
-        {
-          role: "user",
-          content: `Write a spoken vocabulary lesson for the single word "${request.topic}" for ${request.audience}, lasting ${request.duration} seconds with at least ${range.min} narration words.
+  const send = () =>
+    fetch("https://api.openai.com/v1/chat/completions", {
+      method: "POST",
+      signal: AbortSignal.timeout(90_000),
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        model: scriptModel(),
+        temperature: previousIssues.length > 0 ? 0.7 : 0.4,
+        response_format: { type: "json_object" },
+        messages: [
+          {
+            role: "system",
+            content: bilingual
+              ? "You write spoken English vocabulary lessons for Chinese learners. Return JSON only and never invent an etymology."
+              : "You write spoken English vocabulary lessons for learners. Return JSON only and never invent an etymology.",
+          },
+          {
+            role: "user",
+            content: `Write a spoken vocabulary lesson for the single word "${request.topic}" for ${request.audience}, lasting ${request.duration} seconds with at least ${range.min} narration words.
 
 ${languageRule}
 
@@ -218,14 +222,22 @@ sections: exactly 4 items in this order, each with heading, narration (2-4 spoke
 ${closingRule}
 
 Write like a concise human teacher, not a dictionary or template. Keep sentences short and use the target word in every section. Every scene must add new information. Vary transitions instead of repeating "For example / Another example / You can also say".${retryNote}`,
-        },
-      ],
-    }),
-  });
+          },
+        ],
+      }),
+    });
 
+  let response = await send();
+  // Retry a transient HTTP failure once. Do not retry invalid credentials,
+  // malformed requests, or an ambiguous timeout after submitting a paid job.
+  if ([502, 503, 504].includes(response.status)) {
+    await response.body?.cancel();
+    await wait(750);
+    response = await send();
+  }
   if (!response.ok) {
     throw new Error(
-      `OpenAI vocabulary generation failed (${response.status}): ${await response.text()}`,
+      `OpenAI vocabulary generation failed (${response.status}).`,
     );
   }
 
@@ -240,7 +252,10 @@ Write like a concise human teacher, not a dictionary or template. Keep sentences
   return validateScript(parseJsonObject(content), request);
 };
 
-export const generateScript = async (request: VideoRequest): Promise<Script> => {
+const generateBaseScript = async (
+  request: VideoRequest,
+  { offline = false, resume = false } = {},
+): Promise<Script> => {
   const requestedStyle = vocabularyStyleFor(request);
   const entry = loadVocabularyCatalog().find(
     (item) =>
@@ -260,11 +275,51 @@ export const generateScript = async (request: VideoRequest): Promise<Script> => 
     }
 
     console.warn(
-      `Script Agent: catalog copy failed quality checks (${previousIssues.join(" ")}). Regenerating.`,
+      `Script Agent: catalog copy failed quality checks (${previousIssues.join(" ")}).`,
     );
   }
 
-  if (!getEnv("OPENAI_API_KEY")) {
+  // A regenerated cloud draft would change speech and invalidate all of
+  // the interrupted lesson's scene caches. Keep the last accepted draft
+  // per writing brief, but always prefer a valid, edited local entry.
+  const brief = [
+    1,
+    scriptModel(),
+    request.topic,
+    request.language,
+    request.audience,
+    request.duration,
+    request.style,
+    entry,
+  ];
+  const key = createHash("sha256").update(JSON.stringify(brief)).digest("hex");
+  const cached = join("data/cache/scripts", `${key}.json`);
+  if (resume && existsSync(cached)) {
+    try {
+      const saved = scriptSchema.parse(
+        JSON.parse(readFileSync(cached, "utf8")),
+      );
+      const script = validateScript(saved, request);
+      if (
+        saved.language === request.language &&
+        !findCopyQualityIssues(script).length
+      ) {
+        console.log("Script Agent: reusing a validated draft.");
+        return script;
+      }
+    } catch {
+      console.warn("Script Agent: ignoring an invalid cached draft.");
+    }
+  }
+  if (offline || !getEnv("OPENAI_API_KEY")) {
+    if (offline) {
+      const reason = previousIssues.length
+        ? previousIssues.join(" ")
+        : `No local "${requestedStyle}" entry for "${request.topic}" in data/words/catalog.json.`;
+      throw new Error(
+        `${reason} ${getEnv("OPENAI_API_KEY") ? "Remote generation not verified in dry-run." : "No script provider configured."}`,
+      );
+    }
     if (previousIssues.length > 0) {
       throw new Error(
         `Catalog copy failed quality checks (${previousIssues.join(" ")}). Configure OPENAI_API_KEY to regenerate, or edit data/words/catalog.json.`,
@@ -283,6 +338,7 @@ export const generateScript = async (request: VideoRequest): Promise<Script> => 
     const script = await generateWithOpenAI(request, previousIssues);
     previousIssues = findCopyQualityIssues(script);
     if (previousIssues.length === 0) {
+      writeJson(cached, script);
       return script;
     }
 
@@ -294,4 +350,30 @@ export const generateScript = async (request: VideoRequest): Promise<Script> => 
   throw new Error(
     `Could not generate engaging copy after ${MAX_REWRITE_ATTEMPTS} rewrites: ${previousIssues.join(" ")}`,
   );
+};
+
+// Reuse the accepted lesson; a custom opening must not rewrite the other
+// six narrations or end up in the shared draft cache.
+export const generateScript = async (
+  request: VideoRequest,
+  options: { offline?: boolean; resume?: boolean } = {},
+): Promise<Script> => {
+  // Alternate formats select from a shared full source. Do not include
+  // extra exercises in a cloud writing brief or the shared draft cache.
+  const formatted = request.lesson !== undefined && request.lesson !== "full";
+  const script = await generateBaseScript(
+    formatted
+      ? { ...request, duration: VIDEO_DEFAULTS.defaultDurationSeconds }
+      : request,
+    {
+      ...options,
+      resume:
+        options.resume || Boolean(request.hook) || formatted || request.quiz,
+    },
+  );
+  if (!request.hook) return script;
+  const variant = validateScript({ ...script, hook: request.hook }, request);
+  const issues = findCopyQualityIssues(variant);
+  if (issues.length) throw new Error(`Invalid hook: ${issues.join(" ")}`);
+  return variant;
 };

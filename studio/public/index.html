@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>单词视频工作台</title>
+  <link rel="stylesheet" href="/studio.css">
+  <script type="module" src="/studio.js"></script>
+</head>
+<body>
+  <header>
+    <a class="brand" href="#create"><span>▶</span> 单词视频工作台</a>
+    <nav aria-label="工作区">
+      <a href="#create">制作</a><a href="#jobs">任务 <b id="badge"></b></a>
+      <a href="#movies">成片</a><a href="/library.html">词库</a>
+      <a href="#voices">音色</a><a href="#art">插画</a><a href="#templates">模板</a>
+      <a href="/publish.html">发布与数据</a>
+    </nav>
+    <small class="local">● 仅限本机</small>
+  </header>
+  <main>
+    <div class="row title">
+      <h1 id="title">制作新课</h1>
+      <div class="row"><small id="summary"></small><button id="refresh">刷新</button></div>
+    </div>
+    <p id="notice" role="status"></p>
+    <section id="create" class="two">
+      <form id="batch" class="stack">
+        <article>
+          <div class="row"><h2>01　选择单词</h2>
+            <select id="language" aria-label="授课语言"><option value="en">纯英文</option><option value="zh">中英双语</option></select>
+          </div>
+          <div class="row">
+            <input id="search" class="grow" placeholder="搜索本地词条" aria-label="搜索本地词条" type="search">
+            <button type="button" id="addAll">添加匹配词</button>
+          </div>
+          <div id="choices" class="row chips"></div>
+          <label for="words">批量词单 <small>每批最多 100 词，空格、逗号或换行分隔</small></label>
+          <textarea id="words" rows="4" placeholder="点击词条或在此粘贴词单" required spellcheck="false"></textarea>
+          <div class="row"><small id="count"></small><button type="button" class="quiet" id="clear">清空</button></div>
+        </article>
+        <article>
+          <div class="row"><h2>02　制作设置</h2><a href="#templates">我的模板 ↗</a></div>
+          <div class="fields">
+            <label>教学版式
+              <select id="lesson">
+                <option value="full">完整教学 · 60–120 秒</option>
+                <option value="quick">快速记忆 · 30–45 秒</option>
+                <option value="standard">标准教学 · 60–90 秒</option>
+                <option value="ielts">雅思进阶 · 90–120 秒</option>
+              </select>
+            </label>
+            <label>画面模板
+              <select id="template"><option value="illustrated">暗色图文</option><option value="classic">经典文字</option></select>
+            </label>
+            <label>本地音色 <select id="voice" required></select></label>
+            <label>时长系数（越大越慢）<input id="speed" type="number" value="1" step="0.01" min="0.5" max="2" required></label>
+          </div>
+          <div class="row switches">
+            <label><input type="checkbox" id="quiz"> 互动填空</label>
+            <label><input type="checkbox" id="alignSpeech"> 逐词对齐</label>
+            <label><input type="checkbox" id="resume" checked> 校验后续跑</label>
+          </div>
+          <div class="row">
+            <button type="button" id="saveTemplate">另存为模板</button>
+            <button class="primary" id="submit" disabled>确认生成 →</button>
+          </div>
+        </article>
+      </form>
+      <aside class="stack">
+        <article>
+          <div class="row"><h2>版式示意</h2><small>9:16 · 1080 × 1920</small></div>
+          <div class="poster">
+            <span>WORD OF THE DAY</span>
+            <strong id="headline">Vocabulary</strong>
+            <img id="hero" hidden alt="本地主图">
+            <div id="placeholder">Aa</div>
+            <small id="format"></small>
+          </div>
+          <p id="artNote"></p>
+          <a id="editArt" href="#art">检查本地插画 →</a>
+        </article>
+        <article>
+          <div class="row"><h2>音色试听</h2><a href="#voices">管理 ↗</a></div>
+          <audio id="sample" controls preload="none"></audio>
+          <p>仅播放原始参考音频，不合成口播，也不应用时长系数。</p>
+        </article>
+      </aside>
+    </section>
+    <section id="jobs" hidden>
+      <div class="row"><p>串行执行，每 2 秒刷新。预计剩余时间基于本次服务内相似任务的完成耗时。</p><a href="#create">＋ 新建批次</a></div>
+      <div id="queue" class="stack"></div>
+    </section>
+    <section id="movies" hidden>
+      <div class="row tools">
+        <input id="filter" class="grow" type="search" placeholder="搜索单词、音色或版本" aria-label="查找成片">
+        <label><input type="checkbox" id="favorites"> 仅看收藏</label>
+      </div>
+      <div class="two">
+        <div class="stack" id="history"></div>
+        <article id="player" hidden>
+          <video id="movie" controls playsinline preload="metadata"></video>
+          <h2 id="filename"></h2>
+          <a class="primary" id="download" download>下载本版本</a>
+        </article>
+      </div>
+    </section>
+    <section id="voices" hidden>
+      <p>从本机 IndexTTS 读取预设与示例。试听只播放 WAV；默认音色保存在此浏览器。</p>
+      <div class="cards" id="speakers"></div>
+    </section>
+    <section id="art" hidden>
+      <div class="row tools">
+        <label>选择单词 <select id="artWord"></select></label><small id="coverage"></small>
+      </div>
+      <p>只管理手工插画。主图、三张例句、记忆为基础图位，其余可选。导入 3:2 PNG，最大 12 MiB；替换前保留旧图。</p>
+      <div class="cards" id="gallery"></div>
+    </section>
+    <section id="templates" hidden>
+      <div class="row"><p>应用模板只更新制作设置，不改词单，也不会自动开始生成。自定义模板保存在此浏览器。</p>
+        <a href="#create">返回制作 →</a></div>
+      <div class="cards" id="presets"></div>
+    </section>
+  </main>
+</body>
+</html>

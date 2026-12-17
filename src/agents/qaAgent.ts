@@ -1,14 +1,18 @@
+import { execFileSync } from "node:child_process";
 import { existsSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { storyboardSchema, type Storyboard } from "../models/storyboard.ts";
 import { VOCABULARY_SECTION_IDS } from "../models/vocabulary.ts";
 import type { PipelineState } from "../pipeline/pipelineState.ts";
-import { VIDEO_DEFAULTS } from "../models/video.ts";
+import { lessonTiming } from "../models/video.ts";
+import { choosePractice } from "./practice.ts";
 import { findCopyQualityIssues } from "../utils/copyQuality.ts";
 import { getOutroCallToAction } from "../utils/callToAction.ts";
 import {
+  COUNTDOWN_SECONDS,
   getSceneStartSeconds,
   getStoryboardDurationInSeconds,
+  secondsToFrames,
 } from "../utils/duration.ts";
 
 const normalizeText = (value: string): string =>
@@ -22,7 +26,8 @@ const formatIssues = (
 ): string => {
   return issues
     .map((issue) => {
-      const path = issue.path.length > 0 ? issue.path.map(String).join(".") : "storyboard";
+      const path =
+        issue.path.length > 0 ? issue.path.map(String).join(".") : "storyboard";
       return `${path}: ${issue.message}`;
     })
     .join("; ");
@@ -31,9 +36,14 @@ const formatIssues = (
 const assertFile = (relativePath: string, label: string): void => {
   const absolutePath = relativePath.startsWith("/")
     ? relativePath
-    : join(process.cwd(), relativePath.startsWith("output/") || relativePath.startsWith("data/") || relativePath.startsWith("public/")
-        ? relativePath
-        : join("public", relativePath));
+    : join(
+        process.cwd(),
+        relativePath.startsWith("output/") ||
+          relativePath.startsWith("data/") ||
+          relativePath.startsWith("public/")
+          ? relativePath
+          : join("public", relativePath),
+      );
 
   if (!existsSync(absolutePath)) {
     throw new Error(`${label} is missing: ${absolutePath}`);
@@ -47,18 +57,23 @@ const assertFile = (relativePath: string, label: string): void => {
 export const validateStoryboard = (storyboard: Storyboard): void => {
   const parsed = storyboardSchema.safeParse(storyboard);
   if (!parsed.success) {
-    throw new Error(`QA: storyboard schema is invalid: ${formatIssues(parsed.error.issues)}`);
+    throw new Error(
+      `QA: storyboard schema is invalid: ${formatIssues(parsed.error.issues)}`,
+    );
   }
 
   const duration = getStoryboardDurationInSeconds(parsed.data);
-  if (duration < VIDEO_DEFAULTS.minDurationSeconds) {
+  const { minDurationSeconds, maxDurationSeconds } = lessonTiming(
+    storyboard.lesson,
+  );
+  if (duration < minDurationSeconds) {
     throw new Error(
-      `QA: duration is ${duration.toFixed(2)}s, need at least ${VIDEO_DEFAULTS.minDurationSeconds}s.`,
+      `QA: duration is ${duration.toFixed(2)}s, need at least ${minDurationSeconds}s.`,
     );
   }
-  if (duration > VIDEO_DEFAULTS.maxDurationSeconds) {
+  if (duration > maxDurationSeconds) {
     throw new Error(
-      `QA: duration is ${duration.toFixed(2)}s, need at most ${VIDEO_DEFAULTS.maxDurationSeconds}s.`,
+      `QA: duration is ${duration.toFixed(2)}s, need at most ${maxDurationSeconds}s.`,
     );
   }
 
@@ -73,6 +88,9 @@ export const validateStoryboard = (storyboard: Storyboard): void => {
       throw new Error(`QA: scene "${scene.id}" is missing a voice-over file.`);
     }
     assertFile(scene.voiceoverFile, `Voice-over for ${scene.id}`);
+    for (const file of scene.visual.images ?? []) {
+      assertFile(file, `Illustration for ${scene.id}`);
+    }
     if (
       scene.audioDurationSeconds !== undefined &&
       scene.durationInSeconds - scene.audioDurationSeconds > 6
@@ -84,7 +102,9 @@ export const validateStoryboard = (storyboard: Storyboard): void => {
   }
 
   if (!parsed.data.musicFile) {
-    throw new Error("QA: background music file is missing from the storyboard.");
+    throw new Error(
+      "QA: background music file is missing from the storyboard.",
+    );
   }
   assertFile(parsed.data.musicFile, "Background music");
 
@@ -93,7 +113,43 @@ export const validateStoryboard = (storyboard: Storyboard): void => {
   }
 };
 
-export const runQa = (state: PipelineState, phase: "pre-render" | "post-render"): void => {
+export function checkMovie(file: string, storyboard: Storyboard) {
+  assertFile(file, "Final MP4");
+  const info = JSON.parse(
+    execFileSync(
+      "ffprobe",
+      [
+        "-v",
+        "error",
+        "-show_entries",
+        "stream=codec_type,width,height:format=duration",
+        "-of",
+        "json",
+        file,
+      ],
+      { encoding: "utf8" },
+    ),
+  ) as {
+    streams: { codec_type: string; width?: number; height?: number }[];
+    format: { duration: string };
+  };
+  const video = info.streams.find((s) => s.codec_type === "video");
+  const duration = Number(info.format.duration);
+  if (
+    !info.streams.some((s) => s.codec_type === "audio") ||
+    video?.width !== storyboard.width ||
+    video.height !== storyboard.height ||
+    !Number.isFinite(duration) ||
+    Math.abs(duration - getStoryboardDurationInSeconds(storyboard)) > 0.25
+  ) {
+    throw new Error(`QA: wrong MP4 streams, resolution or duration: ${file}`);
+  }
+}
+
+export const runQa = (
+  state: PipelineState,
+  phase: "pre-render" | "post-render",
+): void => {
   if (!state.storyboard) {
     throw new Error("QA: storyboard is missing from pipeline state.");
   }
@@ -107,10 +163,14 @@ export const runQa = (state: PipelineState, phase: "pre-render" | "post-render")
   if (!/^[a-z-]+$/.test(word)) {
     throw new Error("QA: the requested topic is not one English word.");
   }
-  const sectionIds = new Set(state.script.sections.map((section) => section.id));
+  const sectionIds = new Set(
+    state.script.sections.map((section) => section.id),
+  );
   for (const sectionId of VOCABULARY_SECTION_IDS) {
     if (!sectionIds.has(sectionId)) {
-      throw new Error(`QA: script is missing the "${sectionId}" lesson section.`);
+      throw new Error(
+        `QA: script is missing the "${sectionId}" lesson section.`,
+      );
     }
   }
   if (state.script.vocabulary.examples.length < 3) {
@@ -131,7 +191,9 @@ export const runQa = (state: PipelineState, phase: "pre-render" | "post-render")
     !introScene.onScreenText.pronunciation?.trim() ||
     !introScene.onScreenText.partOfSpeech?.trim()
   ) {
-    throw new Error("QA: intro must show the pronunciation and part of speech.");
+    throw new Error(
+      "QA: intro must show the pronunciation and part of speech.",
+    );
   }
   if (introScene.animation.enter !== "none") {
     throw new Error(
@@ -141,12 +203,52 @@ export const runQa = (state: PipelineState, phase: "pre-render" | "post-render")
   const exampleScene = state.storyboard.scenes.find(
     (scene) => scene.id === "examples",
   );
+  const quick = state.request.lesson === "quick";
+  const practice = quick || !!state.request.quiz;
+  if (state.request.lesson === "ielts" || state.request.lesson === "standard") {
+    const expected = ["intro", "definition", "usage", "examples", "contrast"];
+    if (state.request.lesson === "ielts") expected.push("writing", "speaking");
+    expected.push("memory", ...(practice ? ["quiz"] : []), "outro");
+    if (state.storyboard.scenes.map((s) => s.id).join() !== expected.join())
+      throw new Error(`QA: wrong scene sequence for ${state.request.lesson}.`);
+  }
+  const examples = state.script.vocabulary.examples;
+  const taught = exampleScene?.visual.items?.map((item) => item.title) ?? [];
   if (
-    !exampleScene ||
-    exampleScene.visual.items?.length !==
-      state.script.vocabulary.examples.length
+    state.storyboard.lesson !== state.request.lesson ||
+    !taught.length ||
+    (quick ? taught.length > 2 : taught.length !== examples.length) ||
+    taught.some((sentence) => !examples.includes(sentence))
   ) {
-    throw new Error("QA: examples scene must show every full example sentence.");
+    throw new Error("QA: examples do not match the requested lesson.");
+  }
+  if (practice) {
+    const { scenes, fps, captions } = state.storyboard;
+    const memory = scenes[scenes.length - 3];
+    const quiz = scenes[scenes.length - 2];
+    const reveal = scenes[scenes.length - 1];
+    const expected = choosePractice(state.script);
+    const start = getSceneStartSeconds(state.storyboard)[scenes.length - 2];
+    if (
+      memory?.id !== "memory" ||
+      memory.transition.type !== "none" ||
+      quiz.practice?.phase !== "question" ||
+      reveal.practice?.phase !== "answer" ||
+      quiz.practice.example !== expected.example ||
+      reveal.practice.example !== expected.example ||
+      quiz.onScreenText.title !== expected.question ||
+      quiz.transition.type !== "none" ||
+      !quiz.audioDurationSeconds ||
+      secondsToFrames(quiz.durationInSeconds, fps) !==
+        Math.ceil(quiz.audioDurationSeconds * fps) + COUNTDOWN_SECONDS * fps ||
+      captions.some((cue) => cue.endMs > Math.round(start * 1000)) ||
+      reveal.onScreenText.title !== expected.sentence ||
+      reveal.onScreenText.subtitle !== expected.answer ||
+      !reveal.narration.includes(expected.sentence) ||
+      (quick && taught.includes(expected.sentence))
+    ) {
+      throw new Error("QA: invalid quiz, countdown or answer.");
+    }
   }
   if (
     state.storyboard.scenes.some(
@@ -165,6 +267,7 @@ export const runQa = (state: PipelineState, phase: "pre-render" | "post-render")
   }
   const expectedCallToAction = getOutroCallToAction(
     state.storyboard.language,
+    practice,
   );
   if (outroScene.onScreenText.body !== expectedCallToAction) {
     throw new Error(
@@ -175,7 +278,9 @@ export const runQa = (state: PipelineState, phase: "pre-render" | "post-render")
     throw new Error("QA: outro title must stay on the teaching close.");
   }
   if (!outroScene.narration.includes(expectedCallToAction)) {
-    throw new Error("QA: outro narration must speak the series call to action.");
+    throw new Error(
+      "QA: outro narration must speak the series call to action.",
+    );
   }
 
   const starts = getSceneStartSeconds(state.storyboard);
@@ -220,7 +325,9 @@ export const runQa = (state: PipelineState, phase: "pre-render" | "post-render")
     combinedNarration.includes(phrase),
   );
   if (genericCopy) {
-    throw new Error(`QA: generic explainer copy leaked into the lesson: "${genericCopy}".`);
+    throw new Error(
+      `QA: generic explainer copy leaked into the lesson: "${genericCopy}".`,
+    );
   }
   const normalizedNarrations = state.storyboard.scenes.map((scene) =>
     normalizeText(scene.narration),
@@ -251,6 +358,6 @@ export const runQa = (state: PipelineState, phase: "pre-render" | "post-render")
     if (!state.outputPath) {
       throw new Error("QA: final MP4 path is missing.");
     }
-    assertFile(state.outputPath, "Final MP4");
+    checkMovie(state.outputPath, state.storyboard);
   }
 };

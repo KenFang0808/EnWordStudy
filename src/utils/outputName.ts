@@ -66,11 +66,12 @@ export const buildOutputStem = (input: {
   topic: string;
   ttsProvider: string;
   durationFactor?: string;
+  voiceLabel?: string;
 }): string => {
   const word = slugify(input.topic);
-  const voice = resolveVoiceLabel(input.ttsProvider);
+  const voice = input.voiceLabel ? slugify(input.voiceLabel) : resolveVoiceLabel(input.ttsProvider);
   const speed = formatSpeedParam(
-    input.durationFactor ?? getEnv("INDEX_TTS_DURATION_FACTOR"),
+    input.durationFactor ?? (input.ttsProvider === "index-tts" ? getEnv("INDEX_TTS_DURATION_FACTOR") : undefined),
   );
   return `${word}-${voice}-${speed}`;
 };

@@ -1,5 +1,16 @@
 import type { Scene, Storyboard } from "../models/storyboard";
-import { VIDEO_DEFAULTS } from "../models/video.ts";
+import { lessonTiming } from "../models/video.ts";
+
+export const COUNTDOWN_SECONDS = 3;
+
+export function countdownAt(scene: Scene, fps: number, frame: number) {
+  const remaining = secondsToFrames(scene.durationInSeconds, fps) - frame;
+  if (remaining <= 0 || remaining > COUNTDOWN_SECONDS * fps) return null;
+  return {
+    number: Math.ceil(remaining / fps),
+    fraction: remaining / (COUNTDOWN_SECONDS * fps),
+  };
+}
 
 export const secondsToFrames = (seconds: number, fps: number): number => {
   return Math.max(1, Math.round(seconds * fps));
@@ -41,8 +52,7 @@ export const getSceneStartSeconds = (storyboard: Storyboard): number[] => {
   storyboard.scenes.forEach((scene, index) => {
     starts.push(elapsedSeconds);
     const sceneSeconds =
-      secondsToFrames(scene.durationInSeconds, storyboard.fps) /
-      storyboard.fps;
+      secondsToFrames(scene.durationInSeconds, storyboard.fps) / storyboard.fps;
     const transitionSeconds =
       getTransitionDurationInFrames(
         scene,
@@ -63,9 +73,10 @@ export const getStoryboardDurationInSeconds = (
 
 export const assertMinimumDuration = (storyboard: Storyboard): void => {
   const durationInSeconds = getStoryboardDurationInSeconds(storyboard);
-  if (durationInSeconds < VIDEO_DEFAULTS.minDurationSeconds) {
+  const { minDurationSeconds } = lessonTiming(storyboard.lesson);
+  if (durationInSeconds < minDurationSeconds) {
     throw new Error(
-      `Storyboard duration is ${durationInSeconds.toFixed(2)}s, but the minimum is ${VIDEO_DEFAULTS.minDurationSeconds}s.`,
+      `Storyboard duration is ${durationInSeconds.toFixed(2)}s, but the minimum is ${minDurationSeconds}s.`,
     );
   }
 };

@@ -42,6 +42,7 @@ declare module "node:child_process" {
 declare const process: {
   argv: string[];
   pid: number;
+  readonly platform: string;
   execPath: string;
   cwd: () => string;
   env: Record<string, string | undefined>;

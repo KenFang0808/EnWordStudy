@@ -2,22 +2,24 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { Storyboard } from "../models/storyboard.ts";
-import { PATHS } from "../utils/assets.ts";
 import { requireCommand } from "../utils/audio.ts";
 import { getStoryboardDurationInSeconds } from "../utils/duration.ts";
-import { VIDEO_DEFAULTS } from "../models/video.ts";
+import { lessonTiming, VIDEO_DEFAULTS } from "../models/video.ts";
 
-export const generateMusic = (storyboard: Storyboard): Storyboard => {
+export const generateMusic = (
+  storyboard: Storyboard,
+  mediaDir: string,
+): Storyboard => {
   requireCommand("ffmpeg");
-  mkdirSync(join(process.cwd(), PATHS.musicDir), { recursive: true });
+  mkdirSync(mediaDir, { recursive: true });
 
   const duration = Math.max(
-    VIDEO_DEFAULTS.minDurationSeconds,
+    lessonTiming(storyboard.lesson).minDurationSeconds,
     getStoryboardDurationInSeconds(storyboard) + 2,
   );
   const fadeOutStart = Math.max(duration - 2.5, 0);
-  const relativeFile = "audio/music/background.mp3";
-  const absoluteFile = join(process.cwd(), PATHS.musicDir, "background.mp3");
+  const absoluteFile = join(mediaDir, "background.mp3");
+  const relativeFile = absoluteFile.replace(/^public\//, "");
 
   execFileSync(
     "ffmpeg",

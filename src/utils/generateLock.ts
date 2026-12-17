@@ -14,8 +14,9 @@ const isPidAlive = (pid: number): boolean => {
   try {
     process.kill(pid, 0);
     return true;
-  } catch {
-    return false;
+  } catch (error) {
+    // Lack of permission to inspect a process does not mean it is dead.
+    return (error as NodeJS.ErrnoException).code !== "ESRCH";
   }
 };
 
@@ -28,17 +29,19 @@ const readLockPid = (): number | undefined => {
   }
 };
 
-// Voice files and data/storyboard.json are shared by every render. Two
-// generates at once overwrite each other, so the second process has to stop
-// before it writes anything.
+// One lock covers the entire queue, including gaps between words. Even with
+// separate assets, the local accelerator and final version numbers are shared.
 export const acquireGenerateLock = (): void => {
   mkdirSync(dirname(lockPath), { recursive: true });
 
   for (let attempt = 0; attempt < 3; attempt += 1) {
     try {
       const fd = openSync(lockPath, "wx");
-      writeSync(fd, String(process.pid));
-      closeSync(fd);
+      try {
+        writeSync(fd, String(process.pid));
+      } finally {
+        closeSync(fd);
+      }
       return;
     } catch (error) {
       const code =
@@ -48,18 +51,17 @@ export const acquireGenerateLock = (): void => {
       }
 
       const existingPid = readLockPid();
-      if (
-        existingPid !== undefined &&
-        existingPid !== process.pid &&
-        isPidAlive(existingPid)
-      ) {
+      if (existingPid === undefined) {
+        throw new Error(`Generate lock is starting or unreadable: ${lockPath}`);
+      }
+      if (isPidAlive(existingPid)) {
         throw new Error(
           `Another generate is already running (pid ${existingPid}). Wait for it to finish before starting another one.`,
         );
       }
 
       try {
-        unlinkSync(lockPath);
+        if (readLockPid() === existingPid) unlinkSync(lockPath);
       } catch {
         // The other process may have released the stale lock already.
       }

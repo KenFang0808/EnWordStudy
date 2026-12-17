@@ -1,21 +1,31 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Storyboard } from "../models/storyboard.ts";
-import { VIDEO_DEFAULTS } from "../models/video.ts";
-import { PATHS } from "../utils/assets.ts";
-import { getLocalAudioDurationSeconds, requireCommand } from "../utils/audio.ts";
+import { lessonTiming } from "../models/video.ts";
+import {
+  getLocalAudioDurationSeconds,
+  requireCommand,
+} from "../utils/audio.ts";
+import {
+  COUNTDOWN_SECONDS,
+  getStoryboardDurationInFrames,
+  secondsToFrames,
+} from "../utils/duration.ts";
 import { getEnv } from "../utils/env.ts";
 import { hasCjkCharacters, isChineseLanguage } from "../utils/text.ts";
 import { annotateSpokenPronunciations } from "./englishPronunciation.ts";
+import {
+  synthesizeIndexScenes,
+  type IndexTtsSession,
+} from "./indexTtsEngine.ts";
+import type { VoicePlan } from "./voiceConfig.ts";
 
 const TAIL_SECONDS = 0.3;
 const MIN_SCENE_SECONDS = 3;
 const DEFAULT_SAY_VOICE = "Samantha";
 const DEFAULT_SAY_RATE = "170";
-const INDEX_TTS_DEFAULT_ROOT = "/Users/bytedance/index-tts";
-const INDEX_TTS_DEFAULT_DEVICE = "mps";
 const FISH_DEFAULT_MODEL = "s2-pro";
 const FISH_DEFAULT_SPEED = 1;
 const FISH_DEFAULT_TEMPERATURE = 0.7;
@@ -36,22 +46,6 @@ const parseNumberEnv = (name: string, fallback: number): number => {
   return Number.isFinite(parsed) ? parsed : fallback;
 };
 
-const resolveIndexTtsRoot = (): string =>
-  getEnv("INDEX_TTS_ROOT") ?? INDEX_TTS_DEFAULT_ROOT;
-
-const resolveIndexTtsPython = (root: string): string => {
-  const configured = getEnv("INDEX_TTS_PYTHON");
-  if (configured) {
-    return configured;
-  }
-
-  const bundled = join(root, ".venv", "bin", "python");
-  return existsSync(bundled) ? bundled : "python3";
-};
-
-const resolveIndexTtsVoice = (root: string): string =>
-  getEnv("INDEX_TTS_VOICE") ?? join(root, "examples", "voice_01.wav");
-
 const mapIndexTtsLanguage = (language: string): string => {
   const normalized = language.trim().toLowerCase();
   if (
@@ -62,21 +56,13 @@ const mapIndexTtsLanguage = (language: string): string => {
   ) {
     return "ZH";
   }
-  if (
-    normalized === "en" ||
-    normalized === "en-us" ||
-    normalized === "en-gb"
-  ) {
+  if (normalized === "en" || normalized === "en-us" || normalized === "en-gb") {
     return "EN";
   }
   if (normalized === "ja" || normalized === "ja-jp" || normalized === "jp") {
     return "JA";
   }
-  if (
-    normalized === "es" ||
-    normalized === "es-es" ||
-    normalized === "es-mx"
-  ) {
+  if (normalized === "es" || normalized === "es-es" || normalized === "es-mx") {
     return "ES";
   }
   if (normalized === "ar" || normalized === "ar-sa") {
@@ -103,85 +89,6 @@ const assertNarrationMatchesLanguage = (
   }
 };
 
-const convertWavToMp3 = (inputPath: string, outputPath: string): void => {
-  requireCommand("ffmpeg");
-  execFileSync(
-    "ffmpeg",
-    ["-y", "-i", inputPath, "-ar", "44100", "-ac", "1", "-b:a", "128k", outputPath],
-    { stdio: "pipe" },
-  );
-};
-
-const synthesizeWithIndexTTS = (
-  narration: string,
-  outputPath: string,
-  language: string,
-  topic: string,
-): void => {
-  const root = resolveIndexTtsRoot();
-  const scriptPath = join(root, "generate_audio.py");
-  const modelDir = getEnv("INDEX_TTS_MODEL_DIR") ?? join(root, "checkpoints");
-  const voicePath = resolveIndexTtsVoice(root);
-  const pythonPath = resolveIndexTtsPython(root);
-  const device = getEnv("INDEX_TTS_DEVICE") ?? INDEX_TTS_DEFAULT_DEVICE;
-  const durationFactor = getEnv("INDEX_TTS_DURATION_FACTOR");
-  const wavOutputPath = join(tmpdir(), `ai-video-index-tts-${Date.now()}.wav`);
-  const cacheRoot = join(tmpdir(), "ai-video-index-tts-cache");
-
-  if (!existsSync(root)) {
-    throw new Error(`IndexTTS root does not exist: ${root}`);
-  }
-  if (!existsSync(scriptPath)) {
-    throw new Error(`IndexTTS wrapper is missing: ${scriptPath}`);
-  }
-  if (!existsSync(voicePath)) {
-    throw new Error(`IndexTTS voice prompt is missing: ${voicePath}`);
-  }
-
-  const spoken = annotateSpokenPronunciations(narration, topic);
-  const hinted = [
-    ...new Set([...spoken.matchAll(/<([^|>]+)\|/g)].map((match) => match[1])),
-  ];
-  if (hinted.length > 0) {
-    console.log(`Voice Agent: pronunciation hints: ${hinted.join(", ")}`);
-  }
-
-  const args = [
-    scriptPath,
-    "--text",
-    spoken,
-    "--lang",
-    mapIndexTtsLanguage(language),
-    "--voice",
-    voicePath,
-    "--output",
-    wavOutputPath,
-    "--model-dir",
-    modelDir,
-    "--device",
-    device,
-    "--force",
-  ];
-  if (device === "cpu" || device === "mps") {
-    args.push("--no-bf16");
-  }
-  if (durationFactor) {
-    args.push("--duration-factor", durationFactor);
-  }
-
-  execFileSync(pythonPath, args, {
-    cwd: root,
-    env: {
-      ...process.env,
-      PYTHONDONTWRITEBYTECODE: "1",
-      PYTHONPYCACHEPREFIX: join(cacheRoot, "pycache"),
-      NUMBA_CACHE_DIR: join(cacheRoot, "numba"),
-    },
-    stdio: "pipe",
-  });
-  convertWavToMp3(wavOutputPath, outputPath);
-};
-
 const synthesizeWithOpenAI = async (
   narration: string,
   outputPath: string,
@@ -206,9 +113,7 @@ const synthesizeWithOpenAI = async (
   });
 
   if (!response.ok) {
-    throw new Error(
-      `OpenAI TTS failed (${response.status}): ${await response.text()}`,
-    );
+    throw new Error(`OpenAI TTS failed (${response.status}).`);
   }
 
   writeFileSync(outputPath, new Uint8Array(await response.arrayBuffer()));
@@ -245,9 +150,7 @@ const synthesizeWithFishAudio = async (
   });
 
   if (!response.ok) {
-    throw new Error(
-      `Fish Audio TTS failed (${response.status}): ${await response.text()}`,
-    );
+    throw new Error(`Fish Audio TTS failed (${response.status}).`);
   }
 
   writeFileSync(outputPath, new Uint8Array(await response.arrayBuffer()));
@@ -292,9 +195,7 @@ const synthesizeWithElevenLabs = async (
   );
 
   if (!response.ok) {
-    throw new Error(
-      `ElevenLabs TTS failed (${response.status}): ${await response.text()}`,
-    );
+    throw new Error(`ElevenLabs TTS failed (${response.status}).`);
   }
 
   writeFileSync(outputPath, new Uint8Array(await response.arrayBuffer()));
@@ -308,77 +209,54 @@ const synthesizeWithMacSay = (narration: string, outputPath: string): void => {
   writeFileSync(textPath, narration, "utf8");
   execFileSync(
     "say",
-    ["-v", DEFAULT_SAY_VOICE, "-r", DEFAULT_SAY_RATE, "-f", textPath, "-o", aiffPath],
+    [
+      "-v",
+      DEFAULT_SAY_VOICE,
+      "-r",
+      DEFAULT_SAY_RATE,
+      "-f",
+      textPath,
+      "-o",
+      aiffPath,
+    ],
     {
       stdio: "pipe",
     },
   );
   execFileSync(
     "ffmpeg",
-    ["-y", "-i", aiffPath, "-ar", "44100", "-ac", "1", "-b:a", "128k", outputPath],
+    [
+      "-y",
+      "-i",
+      aiffPath,
+      "-ar",
+      "44100",
+      "-ac",
+      "1",
+      "-b:a",
+      "128k",
+      outputPath,
+    ],
     { stdio: "pipe" },
   );
 };
 
-const synthesizeScene = async (
-  narration: string,
-  outputPath: string,
-  language: string,
-  topic: string,
-): Promise<string> => {
-  if (getEnv("ELEVENLABS_API_KEY") && getEnv("ELEVENLABS_VOICE_ID")) {
-    try {
-      await synthesizeWithElevenLabs(narration, outputPath);
-      return "elevenlabs";
-    } catch (error) {
-      console.warn(
-        `Voice Agent: ElevenLabs TTS failed (${error instanceof Error ? error.message : String(error)}). Falling back to other providers.`,
-      );
-    }
-  }
-
-  if (getEnv("FISH_API_KEY")) {
-    try {
-      await synthesizeWithFishAudio(narration, outputPath);
-      return "fish-audio";
-    } catch (error) {
-      console.warn(
-        `Voice Agent: Fish Audio TTS failed (${error instanceof Error ? error.message : String(error)}). Falling back to other providers.`,
-      );
-    }
-  }
-
-  if (getEnv("OPENAI_API_KEY")) {
-    try {
-      await synthesizeWithOpenAI(narration, outputPath);
-      return "openai";
-    } catch (error) {
-      console.warn(
-        `Voice Agent: OpenAI TTS failed (${error instanceof Error ? error.message : String(error)}). Falling back to macOS say.`,
-      );
-    }
-  }
-
-  try {
-    synthesizeWithIndexTTS(narration, outputPath, language, topic);
-    return "index-tts";
-  } catch (error) {
-    console.warn(
-      `Voice Agent: IndexTTS failed (${error instanceof Error ? error.message : String(error)}). Falling back to macOS say.`,
+export function prepareSpeech(
+  storyboard: Storyboard,
+  plan: VoicePlan,
+  refresh?: string,
+) {
+  if (
+    refresh !== undefined &&
+    (plan.provider !== "index-tts" ||
+      (refresh !== "all" &&
+        !storyboard.scenes.some((scene) => scene.id === refresh)))
+  ) {
+    throw new Error(
+      "Expected --refresh-scene all or an existing scene ID with IndexTTS.",
     );
   }
-
-  synthesizeWithMacSay(narration, outputPath);
-  return "macos-say";
-};
-
-export const generateVoice = async (
-  storyboard: Storyboard,
-): Promise<{ storyboard: Storyboard; ttsProvider: string }> => {
-  mkdirSync(join(process.cwd(), PATHS.voiceDir), { recursive: true });
-  let provider = "";
-
-  const scenes = [];
+  if (plan.provider === "index-tts") mapIndexTtsLanguage(storyboard.language);
   for (const scene of storyboard.scenes) {
     if (scene.narration.trim().length === 0) {
       throw new Error(`Voice Agent: scene "${scene.id}" is missing narration.`);
@@ -388,78 +266,127 @@ export const generateVoice = async (
       storyboard.language,
       scene.id,
     );
+  }
+  const hint = storyboard.scenes.find((s) => s.id === "intro")?.onScreenText;
+  return storyboard.scenes.map(({ id, narration }) => ({
+    id,
+    text:
+      plan.provider === "index-tts"
+        ? annotateSpokenPronunciations(narration, storyboard.topic, hint)
+        : narration,
+  }));
+}
 
-    console.log(`Voice Agent: synthesizing ${scene.id}...`);
-    const relativeFile = `${PATHS.voiceDir}/${scene.id}.mp3`.replace(
+export const generateVoice = async (
+  storyboard: Storyboard,
+  plan: VoicePlan,
+  speech: ReturnType<typeof prepareSpeech>,
+  mediaDir: string,
+  refresh?: string,
+  preview = false,
+  session?: IndexTtsSession,
+): Promise<Storyboard> => {
+  const selected = preview ? storyboard.scenes.slice(0, 1) : storyboard.scenes;
+  mkdirSync(mediaDir, { recursive: true });
+  const jobs = speech.slice(0, selected.length).map((item) => ({
+    ...item,
+    outputPath: join(process.cwd(), mediaDir, `${item.id}.mp3`),
+  }));
+  console.log(`Voice: ${plan.provider} / ${plan.label}, ${jobs.length} scenes`);
+  if (plan.provider === "index-tts") {
+    const hints = new Set(
+      jobs.flatMap(({ text }) => text.match(/<[^|>]+\|[^>]+>/g) ?? []),
+    );
+    console.log(
+      `Voice Agent: pronunciation hints: ${[...hints].join(", ") || "none"}`,
+    );
+    await synthesizeIndexScenes(
+      plan.config,
+      mapIndexTtsLanguage(storyboard.language),
+      jobs,
+      refresh,
+      session,
+    );
+  } else {
+    const synthesize = {
+      elevenlabs: synthesizeWithElevenLabs,
+      "fish-audio": synthesizeWithFishAudio,
+      openai: synthesizeWithOpenAI,
+      "macos-say": synthesizeWithMacSay,
+    }[plan.provider];
+    for (const job of jobs) await synthesize(job.text, job.outputPath);
+  }
+  const scenes = [];
+  for (const [index, scene] of selected.entries()) {
+    const relativeFile = join(mediaDir, `${scene.id}.mp3`).replace(
       /^public\//,
       "",
     );
-    const absoluteFile = join(process.cwd(), PATHS.voiceDir, `${scene.id}.mp3`);
-    provider = await synthesizeScene(
-      scene.narration,
-      absoluteFile,
-      storyboard.language,
-      storyboard.topic,
+    const audioDurationSeconds = getLocalAudioDurationSeconds(
+      jobs[index].outputPath,
     );
-    const audioDurationSeconds = getLocalAudioDurationSeconds(absoluteFile);
     scenes.push({
       ...scene,
       voiceoverFile: relativeFile,
       audioDurationSeconds,
-      durationInSeconds: Math.max(
-        MIN_SCENE_SECONDS,
-        audioDurationSeconds + TAIL_SECONDS,
-      ),
+      durationInSeconds:
+        scene.practice?.phase === "question"
+          ? Math.ceil(audioDurationSeconds * storyboard.fps) / storyboard.fps +
+            COUNTDOWN_SECONDS
+          : Math.max(
+              MIN_SCENE_SECONDS,
+              audioDurationSeconds +
+                Math.max(
+                  TAIL_SECONDS,
+                  scene.transition.durationInSeconds + 1 / storyboard.fps,
+                ),
+            ),
     });
     console.log(
       `Voice Agent: finished ${scene.id} (${audioDurationSeconds.toFixed(2)}s)`,
     );
   }
 
-  console.log(`Voice Agent: using ${provider}`);
+  if (preview) return { ...storyboard, scenes };
 
-  const transitionSeconds = storyboard.scenes.reduce(
-    (sum, scene, index) =>
-      sum +
-      (index === storyboard.scenes.length - 1
-        ? 0
-        : scene.transition.durationInSeconds),
-    0,
-  );
-  const naturalDuration =
-    scenes.reduce((sum, scene) => sum + scene.durationInSeconds, 0) -
-    transitionSeconds;
-  if (naturalDuration > VIDEO_DEFAULTS.maxDurationSeconds) {
-    throw new Error(
-      `Voice Agent: narration is ${naturalDuration.toFixed(1)}s, exceeding the ${VIDEO_DEFAULTS.maxDurationSeconds}s limit. Shorten the script or increase the speaking rate.`,
-    );
-  }
-
-  const paddingPerScene =
-    naturalDuration < VIDEO_DEFAULTS.minDurationSeconds
-      ? (VIDEO_DEFAULTS.minDurationSeconds - naturalDuration) / scenes.length
-      : 0;
-  const timedScenes =
-    paddingPerScene > 0
-      ? scenes.map((scene) => ({
-          ...scene,
-          durationInSeconds: scene.durationInSeconds + paddingPerScene,
-        }))
-      : scenes;
-  if (paddingPerScene > 0) {
-    console.log(
-      `Voice Agent: added ${paddingPerScene.toFixed(2)}s of breathing room per scene to reach ${VIDEO_DEFAULTS.minDurationSeconds}s`,
-    );
-  }
-
-  const withVoice = {
-    ...storyboard,
-    voiceoverFile: null,
-    scenes: timedScenes,
-  };
-
-  return {
-    storyboard: withVoice,
-    ttsProvider: provider || "unknown",
-  };
+  return fitVoiceTiming({ ...storyboard, voiceoverFile: null, scenes });
 };
+
+// Remotion rounds each scene and transition separately. Distribute whole
+// frames without stretching the fixed response window after a quiz prompt.
+export function fitVoiceTiming(storyboard: Storyboard): Storyboard {
+  const { fps, scenes } = storyboard;
+  const frames = getStoryboardDurationInFrames(storyboard);
+  const naturalDuration = frames / fps;
+  const { minDurationSeconds, maxDurationSeconds } = lessonTiming(
+    storyboard.lesson,
+  );
+  if (naturalDuration > maxDurationSeconds) {
+    throw new Error(
+      `Voice Agent: narration is ${naturalDuration.toFixed(1)}s, exceeding the ${maxDurationSeconds}s limit. Shorten the script or increase the speaking rate.`,
+    );
+  }
+
+  const missing = minDurationSeconds * fps - frames;
+  if (missing <= 0) return storyboard;
+  const adjustable = scenes.filter(
+    (s) => s.practice?.phase !== "question",
+  ).length;
+  const each = Math.floor(missing / adjustable);
+  let remainder = missing % adjustable;
+  return {
+    ...storyboard,
+    scenes: scenes.map((scene) =>
+      scene.practice?.phase === "question"
+        ? scene
+        : {
+            ...scene,
+            durationInSeconds:
+              (secondsToFrames(scene.durationInSeconds, fps) +
+                each +
+                Number(remainder-- > 0)) /
+              fps,
+          },
+    ),
+  };
+}

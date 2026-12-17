@@ -5,10 +5,11 @@ import { loadStoryboard } from "../utils/storyboard";
 
 export const calculateAIVideoMetadata: CalculateMetadataFunction<
   AIVideoProps
-> = () => {
-  const storyboard = loadStoryboard();
+> = ({ props }) => {
+  const storyboard = loadStoryboard(props.storyboard);
 
   return {
+    props: { ...props, storyboard },
     durationInFrames: getStoryboardDurationInFrames(storyboard),
     fps: storyboard.fps,
     width: storyboard.width,
