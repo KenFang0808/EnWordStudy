@@ -196,7 +196,7 @@ cp .env.example .env
 
 运行 `npm run studio`，访问终端提示的地址（默认 `http://127.0.0.1:4173`）。[工作台](docs/studio.md)支持选词、音色试听、插画与模板管理、批量进度和成片预览下载；[词库](docs/library.md)支持分类、版本差异和整库恢复；[发布与数据](docs/publish.md)支持生成手动上传包、登记平台作品和导入已授权指标。导出不等于发布，详见[抖音权限与实机验收](docs/douyin.md)。
 
-制作队列会拦截已有发布记录、草稿、历史文件或正在排队制作的单词。直接运行 CLI 可制作有意保留的其他版本。`npm run dev` 为独立的 Remotion 预览入口。视频所用的 Space Grotesk 随 npm 依赖打包，中文需要系统字体。两套封面用金色标记词典主重音，音节边界不明确时仅标出 `ˈ`；不代表录音中的实际发音已通过验收。
+制作队列会拦截已有发布记录、草稿、历史文件或正在排队制作的单词。直接运行 CLI 可制作有意保留的其他版本。`npm run dev` 为独立的 Remotion 预览入口。视频所用的 Space Grotesk 随 npm 依赖打包，中文需要系统字体。两套封面均以单色显示音标，保留原有重音符号。
 
 ### 本地预览
 
@@ -319,7 +319,7 @@ npm run generate -- anomaly --lesson ielts --language en --voice woman-09 --spee
 npm run generate:batch -- --file examples/cold-words.txt --quiz --language en --voice woman-09 --speed 1.2 --dry-run
 ```
 
-去掉 `--dry-run` 生成视频。`--lesson` 控制教学内容，`--template classic|illustrated` 控制画面，两者独立。快速版从通过质检的完整词条选材，依次为封面释义、1～2 个例句、记忆提示、填空、答案跟读。`--duration` 默认 36 秒，用来选择例句数量。留出一道此前没有展示的例句作为题目，优先选单词原形；若只有派生形式，按原句揭晓，不改变语法。
+去掉 `--dry-run` 生成视频。`--lesson` 控制教学内容，`--template classic|classic-pro|illustrated` 控制画面，两者独立。快速版从通过质检的完整词条选材，依次为封面释义、1～2 个例句、记忆提示、填空、答案跟读。`--duration` 默认 36 秒，用来选择例句数量。留出一道此前没有展示的例句作为题目，优先选单词原形；若只有派生形式，按原句揭晓，不改变语法。
 
 标准版 `standard` 保留七镜和完整例句，按目标时长从释义、用法、辨析中整句精简。雅思进阶版 `ielts` 在记忆提示前加入写作改写和口语展开练习，未配置专项练习的词使用词条例句及通用提问。练习不是历年真题，不预测分数。两版支持 `--quiz`，分别以 `-standard`、`-ielts` 区分成片和续跑。目标时长用于选材，实际时长取决于配音。过短时补帧，单镜留白超过 6 秒或整片超长会报错，不截断语音。
 
@@ -335,17 +335,27 @@ npm run generate:batch -- --file examples/cold-words.txt --quiz --language en --
 
 将 `--cold` 换成 `--cold-auto`，可在相同条件下测试按内存压力释放模型的策略。对比 `batch.json` 的加载次数、压力峰值和总耗时。macOS 的内存压力是系统级信号，受其他程序影响。
 
-### 图文版
+### 经典增强版
 
-默认 `--template classic`。单词和批量命令都可加 `--template illustrated`。在 `public/illustrations/<小写单词>/` 放 3:2 横版 PNG：`hero.png`、`example-1.png` 至 `example-3.png`、`memory.png`。主图用于开场和结尾看图回忆，记忆图用于记忆提示。释义、搭配、易混词可以分别提供 `definition.png`、`usage.png`、`contrast.png`，否则复用主图。这三个可选图位只读取本地文件，不增加付费绘图次数。例句图须三张齐全；缺图且无法复用的场景使用经典版。
+经典增强版 `classic-pro` 采用经典大字封面和开场字幕，先读目标词（原开场已以该词起头时不重复）。仅例句和记忆提示使用 `example-1.png` 至 `example-3.png` 和 `memory.png`，不读取或生成主图。例句图不齐则整组回退，记忆图独立回退。成片文件名包含 `-classic-pro`。使用 `--align-speech` 开启逐词跟读：
 
 ```bash
-npm run generate -- ambivalence --language en --voice Bill --speed 1.1 --template illustrated --dry-run
+npm run generate -- meticulous --template classic-pro --language en --voice Bill --speed 1.1 --align-speech --dry-run
+```
+
+### 图文版
+
+单词、批量和工作台新任务默认使用图文版 `illustrated`。要用纯文字版，请指定 `--template classic`。已有输入文件和已保存预设中明确指定的模板仍然有效。
+
+在 `public/illustrations/<小写单词>/` 放 3:2 横版 PNG：`hero.png`、`example-1.png` 至 `example-3.png`、`memory.png`。主图用于开场和结尾看图回忆，记忆图用于记忆提示。释义、搭配、易混词可以分别提供 `definition.png`、`usage.png`、`contrast.png`，否则复用主图。这三个可选图位只读取本地文件，不增加付费绘图次数。例句图须三张齐全；缺图且无法复用的场景使用经典版。全部缺图时，成片仍可能是纯文字版。
+
+```bash
+npm run generate -- ambivalence --language en --voice Bill --speed 1.1 --dry-run
 ```
 
 去掉 `--dry-run` 按正常流程生成新版本。`public/` 下的插画是本机素材，不随 Git 同步。未开启 `--align-speech` 时，图文版根据口播文本估算例句和搭配的切换位置，再就近匹配人声停顿，结果保存在分镜 `visual.itemStarts`，单位为镜头内秒数。
 
-手工图优先，其次是缓存。只有显式配置 `IMAGE_API_KEY` 并选择图文版才会请求付费绘图，单独配置 `OPENAI_API_KEY` 不会触发绘图。`IMAGE_MODEL` 默认 `gpt-image-1.5`。`IMAGE_FORCE_REGEN=example-2` 刷新一张，`1` 刷新全部，不覆盖手工图。
+手工图优先，其次是缓存。若配置了 `IMAGE_API_KEY`，命令行正式生成时即使省略 `--template`，也可能为缺图发起付费绘图请求。留空可禁用，单独配置 `OPENAI_API_KEY` 不会触发绘图。`IMAGE_MODEL` 默认 `gpt-image-1.5`。`IMAGE_FORCE_REGEN=example-2` 刷新一张，`1` 刷新全部，不覆盖手工图。
 
 ### 给旧片换插画，保留原声
 

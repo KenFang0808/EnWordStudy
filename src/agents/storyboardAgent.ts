@@ -92,9 +92,17 @@ export const generateStoryboard = (
     throw new Error("Storyboard Agent needs at least 4 script sections.");
   }
 
-  const weights = SCENE_PLAN.map((_, index) =>
-    Math.max(8, countWords(narrationFor(script, index))),
-  );
+  const narrations = SCENE_PLAN.map((_, index) => narrationFor(script, index));
+  // Keep the source hook intact for other templates and custom hook variants.
+  const word = script.vocabulary.word;
+  const firstWord = script.hook.match(/^[\s"'“‘「《（(]*([a-z-]+)/i)?.[1];
+  if (
+    request.template === "classic-pro" &&
+    firstWord?.toLowerCase() !== word.toLowerCase()
+  ) {
+    narrations[0] = `${word}. ${script.hook}`;
+  }
+  const weights = narrations.map((line) => Math.max(8, countWords(line)));
   const totalWeight = weights.reduce((sum, weight) => sum + weight, 0);
   const transitionSeconds = SCENE_PLAN.slice(0, -1).length * 0.4;
   const targetSceneSeconds = script.targetDurationSeconds + transitionSeconds;
@@ -113,7 +121,7 @@ export const generateStoryboard = (
       id: plan.id,
       type: plan.type,
       durationInSeconds,
-      narration: narrationFor(script, index),
+      narration: narrations[index],
       onScreenText: {
         eyebrow:
           plan.type === "intro"

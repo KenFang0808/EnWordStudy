@@ -2,6 +2,10 @@ import { z } from "zod";
 import { lessonSchema } from "./storyboard.ts";
 import { lessonTiming, VIDEO_DEFAULTS } from "./video.ts";
 
+export const templateSchema = z
+  .enum(["classic", "classic-pro", "illustrated"])
+  .default("illustrated");
+
 export const videoRequestSchema = z
   .object({
     topic: z
@@ -20,7 +24,7 @@ export const videoRequestSchema = z
     voice: z.string().trim().min(1).optional(),
     // IndexTTS duration factor, not a playback multiplier: larger is slower.
     speed: z.number().min(0.5).max(2).optional(),
-    template: z.enum(["classic", "illustrated"]).default("classic"),
+    template: templateSchema,
     lesson: lessonSchema.optional(),
     quiz: z.boolean().optional(),
     hook: z

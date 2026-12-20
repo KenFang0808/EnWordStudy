@@ -4,6 +4,7 @@ import { unlink } from "node:fs/promises";
 import { dirname, join, relative, sep } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
 import { crc32, inflateSync } from "node:zlib";
+import type { VideoRequest } from "../models/input.ts";
 import type { Script } from "../models/script.ts";
 import type { Storyboard } from "../models/storyboard.ts";
 import { getEnv } from "../utils/env.ts";
@@ -17,10 +18,15 @@ type Group = keyof typeof groups;
 type Slot = (typeof groups)[Group][number];
 // Additional local artwork is optional. It never expands the paid request set.
 const optionalSlots = ["definition", "usage", "contrast"] as const;
-export const illustrationSlots = [
-  ...Object.values(groups).flat(),
-  ...optionalSlots,
-];
+const generatedSlots = Object.values(groups).flat();
+export const illustrationSlots = [...generatedSlots, ...optionalSlots];
+type Template = VideoRequest["template"];
+const proSlots = [...groups.examples, ...groups.memory];
+
+export function illustrationSlotsFor(template: Template) {
+  if (template === "classic") return [];
+  return template === "classic-pro" ? proSlots : illustrationSlots;
+}
 const sceneGroups = new Map<string, Group>([
   ["intro", "hero"],
   ["definition", "hero"],
@@ -155,15 +161,19 @@ const imageRequest = (prompt: string) => {
 const manualImage = (word: string, slot: (typeof illustrationSlots)[number]) =>
   readPng(join("public/illustrations", word, `${slot}.png`));
 
-export function missingIllustrations(script: Script) {
+export function missingIllustrations(
+  script: Script,
+  template: Template = "illustrated",
+) {
   const prompts = buildIllustrationPrompts(script);
   const word = script.vocabulary.word.toLowerCase();
-  return Object.values(groups)
-    .flat()
-    .filter(
-      (slot) =>
-        !manualImage(word, slot) && !readPng(imageRequest(prompts[slot]).path),
-    );
+  const allowed = new Set(illustrationSlotsFor(template));
+  return generatedSlots.filter(
+    (slot) =>
+      allowed.has(slot) &&
+      !manualImage(word, slot) &&
+      !readPng(imageRequest(prompts[slot]).path),
+  );
 }
 
 const resolveImage = async (
@@ -204,8 +214,19 @@ export async function illustrate(
   storyboard: Storyboard,
   script: Script,
   mediaDir: string,
-  { offline = false } = {},
+  {
+    offline = false,
+    template = "illustrated",
+  }: {
+    offline?: boolean;
+    template?: Template;
+  } = {},
 ): Promise<Storyboard> {
+  if (template === "classic") return storyboard;
+  // Restrict both asset resolution and assignment. A memory image must
+  // never leak into the classic outro through the illustrated fallback.
+  const usesArt = (id: string) =>
+    template === "illustrated" || id === "examples" || id === "memory";
   const word = script.vocabulary.word.toLowerCase();
   const dir = relative("public", mediaDir).split(sep).join("/");
   if (
@@ -221,6 +242,7 @@ export async function illustrate(
   const prompts = buildIllustrationPrompts(script);
   const paths = new Map<string, string[]>();
   for (const slot of optionalSlots) {
+    if (!usesArt(slot)) continue;
     if (!storyboard.scenes.some((scene) => scene.id === slot)) continue;
     const png = manualImage(word, slot);
     if (!png) continue;
@@ -236,7 +258,7 @@ export async function illustrate(
   }
   const needed = new Set(
     storyboard.scenes
-      .filter(({ id }) => !paths.has(id))
+      .filter(({ id }) => usesArt(id) && !paths.has(id))
       .map(({ id }) => sceneGroups.get(id)),
   );
   for (const group of needed) {
@@ -262,6 +284,7 @@ export async function illustrate(
   }
 
   const scenes = storyboard.scenes.map((scene) => {
+    if (!usesArt(scene.id)) return scene;
     // A short lesson can reserve any one of the original examples for
     // recall. Map by original sentence, never by the new display order.
     if (

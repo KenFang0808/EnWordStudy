@@ -14,6 +14,7 @@ import { choosePractice, practiceScenes } from "../src/agents/practice.ts";
 import {
   buildIllustrationPrompts,
   illustrate,
+  missingIllustrations,
 } from "../src/agents/illustrationAgent.ts";
 
 // Solid black 3x2 and 2x2 grayscale PNGs.
@@ -94,6 +95,40 @@ test("copies manual artwork, shares hero and memory, and preserves example order
   assert.equal(result.scenes[0].visual.highlightTerm, "Ambivalence");
   assert.equal(board.scenes[0].visual.images, undefined);
   assert.equal(calls.length, 0);
+});
+
+test("classic-pro only requests the examples and memory, even with extra local art", async (t) => {
+  const { calls, manual } = fixture(t);
+  for (const slot of ["definition", "usage", "contrast"]) manual(slot);
+  const slots = ["example-1", "example-2", "example-3", "memory"];
+  assert.deepEqual(missingIllustrations(script, "classic-pro"), slots);
+  process.env.IMAGE_API_KEY = "stub";
+  const result = await illustrate(board, script, "public/runs/pro", {
+    template: "classic-pro",
+  });
+  assert.equal(calls.length, 4);
+  assert.deepEqual(
+    readdirSync("public/runs/pro").sort(),
+    slots.map((s) => `${s}.png`),
+  );
+  assert.deepEqual(
+    result.scenes.filter((s) => s.visual.images).map((s) => s.id),
+    ["examples", "memory"],
+  );
+  assert.deepEqual(missingIllustrations(script, "classic-pro"), []);
+});
+
+test("classic-pro keeps memory separate from incomplete examples and the text outro", async (t) => {
+  const { manual } = fixture(t);
+  for (const slot of ["hero", "example-2", "example-3", "memory"]) manual(slot);
+  const result = await illustrate(board, script, "public/runs/pro", {
+    template: "classic-pro",
+    offline: true,
+  });
+  assert.deepEqual(
+    result.scenes.filter((s) => s.visual.images).map((s) => s.id),
+    ["memory"],
+  );
 });
 
 test("offline remakes never request missing artwork, even with forced regeneration", async (t) => {

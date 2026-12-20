@@ -52,6 +52,15 @@ test("voice timing fits 60 seconds exactly after individual frame rounding", () 
   );
 });
 
+test("new lessons default to illustrated and respect explicit classic requests", () => {
+  assert.equal(validateInput({ topic: "advocate" }).template, "illustrated");
+  assert.equal(parseCliArgs(args("advocate")).template, "illustrated");
+  assert.equal(
+    parseCliArgs(args("advocate", "--template", "classic")).template,
+    "classic",
+  );
+});
+
 test("voice, speed and template survive input validation; fail on bad values and unknown flags", () => {
   const input = parseCliArgs(
     args(
@@ -548,15 +557,7 @@ require("node:fs").copyFileSync("${lesson.source}", process.argv[4]);`,
 test("dry-run validates local copy with no media, writes or lock interaction", (t) => {
   const { dir, run, put } = workspace(t);
   put("data/.generate.lock", String(process.pid));
-  const dry = run(
-    true,
-    "--file",
-    "words.txt",
-    ...options,
-    "--template",
-    "illustrated",
-    "--dry-run",
-  );
+  const dry = run(true, "--file", "words.txt", ...options, "--dry-run");
   assert.equal(dry.code, 1);
   assert.match(dry.log, /1 ready, 1 unavailable/, dry.log);
   assert.match(dry.log, /advocate-woman-09-1p2x/);
@@ -564,6 +565,20 @@ test("dry-run validates local copy with no media, writes or lock interaction", (
   assert.match(
     dry.log,
     /Missing artwork: hero, example-1, example-2, example-3, memory; affected scenes will use classic/,
+  );
+  const pro = run(
+    false,
+    "advocate",
+    ...options,
+    "--template",
+    "classic-pro",
+    "--dry-run",
+  );
+  assert.equal(pro.code, 0, pro.log);
+  assert.match(pro.log, /advocate-woman-09-1p2x-classic-pro/);
+  assert.match(
+    pro.log,
+    /Missing artwork: example-1, example-2, example-3, memory;/,
   );
   assert.equal(existsSync(join(dir, "public")), false);
   assert.equal(existsSync(join(dir, "data/runs")), false);

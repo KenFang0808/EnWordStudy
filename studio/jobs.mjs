@@ -5,8 +5,9 @@ import { dirname } from "node:path";
 import { createInterface } from "node:readline";
 import { z } from "zod";
 import { PIPELINE_STAGES } from "../src/pipeline/pipelineState.ts";
+import { templateSchema } from "../src/models/input.ts";
 import { lessonSchema } from "../src/models/storyboard.ts";
-import { illustrationSlots } from "../src/agents/illustrationAgent.ts";
+import { illustrationSlotsFor } from "../src/agents/illustrationAgent.ts";
 import { blockedWords } from "./publish.mjs";
 import {
   catalog, localConfig, localPath, moviePattern, StudioError, voices, wordPattern,
@@ -18,7 +19,7 @@ const schema = z.object({
   voice: z.string().min(1).max(80),
   speed: z.number().min(0.5).max(2),
   lesson: lessonSchema,
-  template: z.enum(["classic", "illustrated"]),
+  template: templateSchema,
   quiz: z.boolean().default(false),
   resume: z.boolean().default(false),
   alignSpeech: z.boolean().default(false),
@@ -31,11 +32,10 @@ function validate(root, settings) {
   const available = new Set(catalog(root)[settings.language]);
   if (settings.words.some((word) => !available.has(word)))
     throw new StudioError(400, "部分单词没有对应语言的本地词条，请先补齐词库");
-  if (settings.template === "illustrated") {
-    for (const word of settings.words) {
-      for (const slot of illustrationSlots)
-        localPath(root, "public", "illustrations", word, `${slot}.png`);
-    }
+  const slots = illustrationSlotsFor(settings.template);
+  for (const word of settings.words) {
+    for (const slot of slots)
+      localPath(root, "public", "illustrations", word, `${slot}.png`);
   }
   for (const dir of [
     "data/.generate.lock", "data/cache/scripts", "data/cache/illustrations",

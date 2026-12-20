@@ -187,15 +187,20 @@ test("studio: batch validation, queue control, ETA, CLI options and safe failure
     { words: ["missing"] }, { speed: 3 }, { lesson: "other" }, { voice: "link" }, { file: "x" }])
     assert.equal((await post("/api/jobs", { ...options, ...changes })).status, 400);
   assert.equal(existsSync(join(root, "invocation.json")), false);
-  const first = await (await post("/api/jobs", options)).json();
+  const first = await (await post("/api/jobs", { ...options, template: undefined })).json();
+  assert.equal(first.settings.template, "illustrated");
   assert.equal(first.state, "running");
   assert.equal(first.etaMs, null);
   assert.equal((await post("/api/jobs", { ...options, lesson: "quick" })).status, 409);
-  const second = await (await post("/api/jobs", { ...options, words: ["delta"], lesson: "quick" })).json();
+  const second = await (await post("/api/jobs", { ...options, words: ["delta"], lesson: "quick", template: "classic" })).json();
+  assert.equal(second.settings.template, "classic");
   assert.equal(second.state, "queued");
   assert.equal((await post("/api/jobs", { ...options, words: ["Delta"] })).status, 409);
   assert.equal((await post(`/api/jobs/${first.id}/cancel`)).status, 409);
   assert.equal((await (await post(`/api/jobs/${second.id}/cancel`)).json()).state, "cancelled");
+  const pro = await (await post("/api/jobs", { ...options, words: ["delta"], template: "classic-pro" })).json();
+  assert.equal(pro.settings.template, "classic-pro");
+  assert.equal((await (await post(`/api/jobs/${pro.id}/cancel`)).json()).state, "cancelled");
   async function until(predicate) {
     for (let attempt = 0; attempt < 150; attempt++) {
       const job = (await json("/api/jobs")).find((item) => item.id === first.id);

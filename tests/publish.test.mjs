@@ -146,7 +146,7 @@ test("weighted metrics use distinct denominators; suggestions reflect comparable
   const { root, request } = await fixture(t);
   await request("/history", history("alpha", { voice: "A", template: "classic", duration: 45 }));
   await request("/history", history("beta", { voice: "B", template: "illustrated", duration: 82 }));
-  await request("/history", history("delta", { voice: "A", duration: 54 }));
+  await request("/history", history("delta", { voice: "A", template: "classic-pro", duration: 54 }));
   await request("/history", history("omega"));
   await writeFile(join(root, "output/previews/zeta-v1.mp4"), "preview");
   const rows = [
@@ -167,6 +167,7 @@ test("weighted metrics use distinct denominators; suggestions reflect comparable
   assert.equal(voice.find((g) => g.label === "A").completionRate, 0.7);
   assert.equal(voice.find((g) => g.label === null).likeRate, null);
   assert.equal(template.find((g) => g.label === "classic").likeRate, 0);
+  assert.equal(template.find((g) => g.label === "classic-pro").completionRate, 0.8);
   assert.equal(duration.find((g) => g.label === "≤45 秒").views, 100);
   assert.equal(recommendations.metric, "completionRate");
   assert.deepEqual(recommendations.items.map((r) => r.word), ["epsilon", "gamma"]);

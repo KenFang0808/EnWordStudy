@@ -13,7 +13,6 @@ import {
   illustrationStarts,
 } from "../../utils/illustrationTiming";
 import { hasCjkCharacters } from "../../utils/text";
-import { DictionaryStress } from "../components/DictionaryStress";
 import { HighlightedText } from "../components/HighlightedText";
 import { fontFamily } from "../font";
 
@@ -370,9 +369,7 @@ export const IllustratedScene: React.FC<{ scene: Scene; images: string[] }> = ({
                   color: mint,
                 }}
               >
-                {text.pronunciation && (
-                  <DictionaryStress ipa={text.pronunciation} />
-                )}
+                {text.pronunciation && <span>{text.pronunciation}</span>}
                 {text.partOfSpeech && (
                   <span
                     style={{
