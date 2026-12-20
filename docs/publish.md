@@ -31,7 +31,7 @@ Node 22，服务入口校验本机 Host、写入 Origin 并将原始 `IncomingMe
 - `GET /api/publish`：`{records,files,words,blockedWords,analysis}`。`files` 含 `{file,word,historical}`；`records` 按建档倒序，`id` 是本地 UUID，`platformId` 是外部作品 ID。
 - `GET /words`：`{words:string[],blockedWords:string[]}`，语义分别同上述两个集合。
 - `GET /cover?id=<本地 UUID>`：首帧 `image/jpeg`，不落盘。
-- `POST /draft`：`{file,voice?,template?}`，必须选清单中非历史文件。`template` 为 `classic`、`illustrated` 或 `null`。成功返回 `{record}`，状态 `draft`。
+- `POST /draft`：`{file,voice?,template?}`，必须选清单中非历史文件。`template` 为 `classic`、`classic-pro`、`illustrated` 或 `null`。成功返回 `{record}`，状态 `draft`。
 - `POST /export`：`{id,repeat?}` → `application/zip`，状态 `exported`。已打包时必须显式传 `repeat:true`。
 - `POST /confirm`：`{id,platformId,confirmed:true,publishedAt?}`，只接受已打包记录，返回 `{record}`，状态 `published`。
 - `POST /history`：`{word,platformId,confirmed:true,publishedAt?,voice?,template?,file?,duration?}`，人工补录已发布作品，返回 `{record}`。如选文件，只接受匹配的 `posted` 文件并使用实测时长；无文件的 `duration` 单位为秒。

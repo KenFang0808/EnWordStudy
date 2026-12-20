@@ -16,7 +16,7 @@ The repository already includes several vocabulary-video customizations:
 - a local vocabulary catalog with English and bilingual entries
 - local `index-tts` voice integration
 - one fixed TTS provider per lesson, with local voice and speed overrides
-- optional illustrated scenes with per-scene fallback to the classic design
+- illustrated scenes by default with per-scene fallback to the classic design
 - full, quick, standard and IELTS lessons with timed recall
 
 ## 1. Stack
@@ -156,7 +156,7 @@ If you mainly use local `index-tts`, make sure:
 
 Run `npm run studio` and open the printed URL (default `http://127.0.0.1:4173`). The [dashboard](docs/studio.md) manages batches, voices, artwork, presets and video versions. The [library](docs/library.md) supports categories, version diffs and restoration. [Publishing](docs/publish.md) prepares manual upload packages and tracks confirmed posts and authorized metrics. Exporting does not publish anything; see [Douyin requirements](docs/douyin.md).
 
-The dashboard checks pending jobs, drafts, published records and historical files before production. Direct CLI runs remain available for deliberate variants. `npm run dev` opens the separate Remotion preview. Space Grotesk is bundled locally; Chinese text uses system fonts. Both covers highlight primary stress from the dictionary IPA, or just `ˈ` when syllable boundaries are unclear. This is not an acoustic assessment.
+The dashboard checks pending jobs, drafts, published records and historical files before production. Direct CLI runs remain available for deliberate variants. `npm run dev` opens the separate Remotion preview. Space Grotesk is bundled locally; Chinese text uses system fonts. Both covers display the IPA in one color, preserving the original stress marks.
 
 ### Start Local Preview
 
@@ -261,7 +261,7 @@ npm run generate -- anomaly --lesson ielts --language en --voice woman-09 --spee
 npm run generate:batch -- --file examples/cold-words.txt --quiz --language en --voice woman-09 --speed 1.2 --dry-run
 ```
 
-Remove `--dry-run` to render. `--lesson` selects the content independently of `--template classic|illustrated`. Quick lessons (30–45 seconds) use a validated full source to teach the definition, one or two examples and a memory cue, then ask a question and reveal the answer. `--duration` guides example selection. One sentence is held back for the quiz. The blank prefers the headword but preserves the actual inflected form where necessary.
+Remove `--dry-run` to render. `--lesson` selects the content independently of `--template classic|classic-pro|illustrated`. Quick lessons (30–45 seconds) use a validated full source to teach the definition, one or two examples and a memory cue, then ask a question and reveal the answer. `--duration` guides example selection. One sentence is held back for the quiz. The blank prefers the headword but preserves the actual inflected form where necessary.
 
 `standard` keeps seven scenes and all examples, trimming whole sentences from longer explanations as needed. `ielts` adds writing and speaking practice before the memory cue. Words without a custom exercise use a catalog example and a general prompt. These are practice activities, not past exam questions or band predictions. Both accept `--quiz` and have independent `-standard` and `-ielts` outputs and checkpoints. The requested duration guides copy selection; the actual length depends on the recording. QA rejects visual holds longer than six seconds.
 
@@ -277,9 +277,19 @@ To benchmark different words without a seed, use `npm run benchmark:batch -- --c
 
 Replace `--cold` with `--cold-auto` to measure pressure-aware model release. Compare model loads, peak pressure and elapsed time in `batch.json`. macOS memory pressure is system-wide and can vary with other workloads.
 
+### Classic Pro
+
+`--template classic-pro` keeps the large classic cover and opening captions. The narration starts with the headword, without repeating it if the hook already starts with it. Only examples and memory use artwork: `example-1.png` through `example-3.png` as a set, and `memory.png` independently. No hero image is requested. Outputs include `-classic-pro`. For word-level highlighting, use `--align-speech`:
+
+```bash
+npm run generate -- meticulous --template classic-pro --language en --voice Bill --speed 1.1 --align-speech --dry-run
+```
+
 ### Illustrated template
 
-For `--template illustrated`, place 3:2 PNGs under `public/illustrations/<lowercase-word>/`: `hero.png`, `example-1.png` through `example-3.png`, and `memory.png`. Missing groups use `classic` (the default template). Manual images take priority. Paid image generation requires a separate `IMAGE_API_KEY`; `IMAGE_MODEL` defaults to `gpt-image-1.5`. Set `IMAGE_FORCE_REGEN` to a slot name or `1` for all generated images.
+New single-word, batch and dashboard jobs default to `illustrated`. Use `--template classic` for text-only videos. Explicit template choices in saved inputs and presets are respected.
+
+Place 3:2 PNGs under `public/illustrations/<lowercase-word>/`: `hero.png`, `example-1.png` through `example-3.png`, and `memory.png`. Manual images take priority, followed by cached images. Missing groups fall back to `classic`, so a lesson with no usable artwork can still be text-only. If `IMAGE_API_KEY` is configured, CLI renders can request paid images even when `--template` is omitted. Leave the key blank to disable paid requests. `IMAGE_MODEL` defaults to `gpt-image-1.5`. Set `IMAGE_FORCE_REGEN` to a slot name or `1` for all generated images.
 
 Optional local `definition.png`, `usage.png` and `contrast.png` override the shared hero in those scenes without adding paid requests. The ending reuses the cover for a recall prompt. Without `--align-speech`, usage highlights and example switches use estimated text positions adjusted to nearby speech pauses (`visual.itemStarts`, in seconds relative to the scene). Local artwork under `public/` is not tracked by Git.
 

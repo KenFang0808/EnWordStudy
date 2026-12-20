@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { lstat, mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
+import { templateSchema } from "../src/models/input.ts";
 import { instant, platformId, snapshot } from "./publish-analysis.mjs";
 
 export class PublishError extends Error {
@@ -20,7 +21,7 @@ export const wordSchema = z.string().transform(normalizeWord).pipe(z.string().ma
 export const fileSchema = z.string().regex(/^output\/(?:final\/(?:posted\/)?|previews\/)[a-z0-9][a-z0-9._-]*\.mp4$/i);
 export const details = {
   voice: z.string().trim().min(1).max(100).nullable().default(null),
-  template: z.enum(["classic", "illustrated"]).nullable().default(null),
+  template: templateSchema.unwrap().nullable().default(null),
 };
 
 const recordSchema = z.strictObject({

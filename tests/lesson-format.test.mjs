@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { generateCaptions } from "../src/agents/captionAgent.ts";
 import { generateStoryboard } from "../src/agents/storyboardAgent.ts";
 import { fitVoiceTiming, prepareSpeech } from "../src/agents/voiceAgent.ts";
 import { applyVisuals } from "../src/agents/visualAgent.ts";
@@ -26,9 +27,11 @@ function build(options) {
       definition: "an exception",
       examples,
     },
-    hook: zh
-      ? "今天看一个例外，anomaly。"
-      : "An anomaly is a break in a pattern.",
+    hook:
+      request.hook ??
+      (zh
+        ? "今天看一个例外，anomaly。"
+        : "An anomaly is a break in a pattern."),
     closing: zh
       ? "想象一排蓝色里有一个红点。这就是 anomaly。"
       : "Imagine one red dot. Look for the exception.",
@@ -95,10 +98,33 @@ test("standard edits whole sentences, preserving examples and the original sourc
   );
 });
 
-test("English and bilingual practice compose with both visual styles and an optional final quiz", () => {
+test("classic-pro leads with the headword and preserves intro captions and other narration", () => {
+  for (const language of ["en", "zh"]) {
+    const base = build({ language, template: "classic" });
+    const pro = build({ language, template: "classic-pro" });
+    assert.equal(
+      pro.scenes[0].narration,
+      `anomaly. ${base.scenes[0].narration}`,
+    );
+    assert.equal(generateCaptions(pro).captions[0].text, "anomaly.");
+    assert.match(
+      prepareSpeech(pro, { provider: "index-tts" })[0].text,
+      /^<anomaly\|/i,
+    );
+    assert.deepEqual(
+      pro.scenes.slice(1).map((s) => s.narration),
+      base.scenes.slice(1).map((s) => s.narration),
+    );
+  }
+  const hook = "Anomaly means something that breaks the usual pattern.";
+  const board = build({ language: "en", template: "classic-pro", hook });
+  assert.equal(board.scenes[0].narration, hook);
+});
+
+test("English and bilingual practice compose with all visual styles and an optional final quiz", () => {
   for (const lesson of ["standard", "ielts"])
     for (const language of ["en", "zh"])
-      for (const template of ["classic", "illustrated"])
+      for (const template of ["classic", "classic-pro", "illustrated"])
         for (const quiz of [false, true]) {
           const board = build({ lesson, language, template, quiz });
           const { scenes } = board;

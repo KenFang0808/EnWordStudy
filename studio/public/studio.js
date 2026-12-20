@@ -74,18 +74,21 @@ async function poster(word) {
   $("hero").hidden = true;
   $("placeholder").hidden = false;
   $("format").textContent = $("lesson").selectedOptions[0].text;
-  const illustrated = $("template").value === "illustrated";
-  $("editArt").hidden = !illustrated || !word;
-  $("artNote").textContent = illustrated ? "选择单词，查看手工主图。" : "经典文字版不使用插画。";
-  if (!illustrated || !word) return;
+  const template = $("template").value;
+  const pro = template === "classic-pro";
+  const note = pro ? "经典大字开场，先读单词。仅例句和记忆提示配图。" : "";
+  $("editArt").hidden = template === "classic" || !word;
+  $("artNote").textContent = template === "classic" ? "经典文字版不使用插画。" : note || "选择单词，查看手工主图。";
+  if (template === "classic" || !word) return;
   const entries = await api(`/api/art?word=${word}`);
   if (artworkRequest !== request) return;
-  if (entries.some((e) => e.slot === "hero" && e.size)) {
+  if (!pro && entries.some((e) => e.slot === "hero" && e.size)) {
     $("hero").src = artUrl(word, "hero");
     $("hero").hidden = false;
     $("placeholder").hidden = true;
   }
-  $("artNote").textContent = `手工插画 ${entries.filter((e) => e.size).length}/8。缺图时使用本地缓存或经典画面。`;
+  const relevant = pro ? entries.filter(e => e.slot.startsWith("example-") || e.slot === "memory") : entries;
+  $("artNote").textContent = `${note}手工插画 ${relevant.filter((e) => e.size).length}/${relevant.length}。缺图时使用本地缓存或经典画面。`;
   $("editArt").onclick = () => { $("artWord").value = word; };
 }
 
@@ -306,6 +309,11 @@ const defaults = ["quick", "standard", "ielts", "full"].map((lesson, index) => (
   config: { lesson, template: index === 3 ? "classic" : "illustrated", quiz: !index,
     language: "en", speed: 1, alignSpeech: false, resume: true },
 }));
+defaults.push({
+  name: "经典增强版",
+  config: { lesson: "full", template: "classic-pro", quiz: false,
+    language: "en", speed: 1.1, alignSpeech: true, resume: true },
+});
 $("saveTemplate").onclick = () => {
   if (!$("speed").reportValidity()) return;
   const name = prompt("为当前设置命名，最多 30 字")?.trim();

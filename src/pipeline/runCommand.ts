@@ -6,7 +6,7 @@ import { alignIllustrations, checkNarrations } from "../agents/audioQa.ts";
 import { generateCaptions } from "../agents/captionAgent.ts";
 import {
   illustrate,
-  illustrationSlots,
+  illustrationSlotsFor,
   missingIllustrations,
 } from "../agents/illustrationAgent.ts";
 import { checkIndexModel, IndexTtsSession } from "../agents/indexTtsEngine.ts";
@@ -91,6 +91,7 @@ async function prepare(
   });
   const stem =
     baseStem +
+    (request.template === "classic-pro" ? "-classic-pro" : "") +
     (request.lesson && request.lesson !== "full" ? `-${request.lesson}` : "") +
     (request.quiz && request.lesson !== "quick" ? "-quiz" : "");
   const preparation = {
@@ -114,24 +115,22 @@ function checkpoint(lesson: Lesson, aligned: boolean) {
       ),
     );
   }
-  if (request.template === "illustrated") {
-    for (const slot of illustrationSlots) {
-      const file = join(
-        "public/illustrations",
-        request.topic.toLowerCase(),
-        `${slot}.png`,
-      );
-      if (existsSync(file)) inputs.push(file);
-    }
+  const slots = illustrationSlotsFor(request.template);
+  for (const slot of slots) {
+    const file = join(
+      "public/illustrations",
+      request.topic.toLowerCase(),
+      `${slot}.png`,
+    );
+    if (existsSync(file)) inputs.push(file);
   }
   const stamps = inputs.map((file) => {
     const info = statSync(file);
     return [file, info.mtimeMs, info.ctimeMs, info.size];
   });
-  const art =
-    request.template === "illustrated"
-      ? [getEnv("IMAGE_MODEL"), Boolean(getEnv("IMAGE_API_KEY"))]
-      : null;
+  const art = slots.length
+    ? [getEnv("IMAGE_MODEL"), Boolean(getEnv("IMAGE_API_KEY"))]
+    : null;
   const signature = [
     request,
     plan,
@@ -223,9 +222,11 @@ async function execute(
     "plan" in lesson && !command.preview
       ? checkpoint(lesson, command.alignSpeech)
       : undefined;
+  const force = getEnv("IMAGE_FORCE_REGEN");
   const refreshArt =
-    request.template === "illustrated" &&
-    !["0", undefined].includes(getEnv("IMAGE_FORCE_REGEN"));
+    request.template !== "classic" &&
+    (force === "1" ||
+      illustrationSlotsFor(request.template).some((slot) => slot === force));
   if (key && command.resume && !refreshArt) {
     const output = completedMovie(key);
     if (output) {
@@ -308,9 +309,16 @@ async function execute(
         console.log(`Listen: ${state.outputPath}`);
         return "preview";
       }
-      if (request.template === "illustrated") {
+      if (request.template !== "classic") {
         stage("visual");
-        state.storyboard = await illustrate(state.storyboard, script, mediaDir);
+        state.storyboard = await illustrate(
+          state.storyboard,
+          script,
+          mediaDir,
+          {
+            template: request.template,
+          },
+        );
         alignIllustrations(state.storyboard, reports);
         const count = state.storyboard.scenes.filter(
           (s) => s.visual.images?.length,
@@ -379,8 +387,8 @@ async function runQueue(command: Command, session?: IndexTtsSession) {
       });
       preparing = undefined;
       if (command.dryRun) {
-        if (request.template === "illustrated" && !command.preview) {
-          const missing = missingIllustrations(lesson.script);
+        if (request.template !== "classic" && !command.preview) {
+          const missing = missingIllustrations(lesson.script, request.template);
           if (missing.length) {
             const fallback = getEnv("IMAGE_API_KEY")
               ? "would request paid images"

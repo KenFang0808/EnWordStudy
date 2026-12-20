@@ -1,7 +1,6 @@
 import { fitText } from "@remotion/layout-utils";
 import { Interactive, useVideoConfig } from "remotion";
 import type { StoryboardSceneProps } from "../../models/storyboard";
-import { DictionaryStress } from "../components/DictionaryStress";
 import { SceneShell } from "../components/SceneShell";
 import { Subtitle } from "../components/Subtitle";
 import { Title } from "../components/Title";
@@ -133,9 +132,7 @@ export const IntroScene: React.FC<StoryboardSceneProps> = ({ scene }) => {
                         color: "#F8FAFC",
                       }}
                     >
-                      <DictionaryStress
-                        ipa={scene.onScreenText.pronunciation}
-                      />
+                      {scene.onScreenText.pronunciation}
                     </Interactive.Div>
                   ) : null}
                   {scene.onScreenText.partOfSpeech ? (

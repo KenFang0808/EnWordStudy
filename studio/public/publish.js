@@ -2,7 +2,7 @@ const $ = (selector) => document.querySelector(selector);
 const form = $("#prepare");
 const fields = form.elements;
 const statuses = { draft: "草稿", exported: "已打包", published: "已发布" };
-const templates = { classic: "经典版", illustrated: "图文版" };
+const templates = { classic: "经典版", "classic-pro": "经典增强版", illustrated: "图文版" };
 const rates = { retentionRate: "3 秒留存", completionRate: "完播率", likeRate: "点赞率", saveRate: "收藏率" };
 const percent = (value) => value == null ? "—" : `${(value * 100).toFixed(2)}%`;
 const date = (value) => value ? new Date(value).toLocaleString("zh-CN") : "未知";
